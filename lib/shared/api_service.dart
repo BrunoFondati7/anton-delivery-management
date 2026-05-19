@@ -5,18 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart'; // 🚀 NUEVO: Para leer el teléfono del historial en caliente
 
 class ApiService {
-  // 📡 CONFIGURACIÓN DE ENTORNOS INTELIGENTE
-  static String get _baseUrl {
-    if (kDebugMode) {
-      // 💻 MODO DESARROLLO: Cuando estás probando con el emulador en tu PC
-      // Tip: Si probás con un celular físico en tu mismo Wi-Fi, acá ponés la IP de tu PC (ej: 'http://192.168.0.50:8081/api')
-      return 'http://localhost:8081/api';
-    } else {
-      // 🚀 MODO PRODUCCIÓN: La URL definitiva cuando subas tu Spring Boot a la nube
-      // Acá vas a clavar el dominio real de Render, Railway o tu servidor (ej: 'https://api.forrajeriaanton.com/api')
-      return 'https://tu-servidor-en-la-nube.com/api';
-    }
-  }
+  // 🚀 Tu URL real en la nube sin el condicional local para probar directo
+  static const String _baseUrl = 'https://forrajeria-anton-backend.onrender.com/api';
 
   // 🚀 Conecta las tarjetas del cliente con tu ProductoController en Java
   static Future<List<dynamic>> obtenerProductosPorFamilia(String familia) async {
