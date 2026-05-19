@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:cross_file/cross_file.dart'; // Habilita la lectura compatible de bytes
+import 'dart:typed_data'; // Necesario para manejar Uint8List (bytes)
 import '../../shared/controllers/productos_controller.dart';
 
 class AdminPanelScreen extends StatefulWidget {
@@ -14,32 +14,32 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   final productosCtrl = ProductosController();
   final _buscadorController = TextEditingController();
   String _nombreArchivoSeleccionado = "Ningún archivo seleccionado";
-  String? _rutaArchivo;
+  Uint8List? _archivoBytes; // 🚀 CLAVE: Guardamos los bytes directamente, no la ruta física
 
   @override
   void initState() {
     super.initState();
-    productosCtrl.inicializar(); // Inicializa el listado maestro de productos
+    productosCtrl.inicializar();
   }
 
-  // Función para abrir el explorador de archivos del sistema
+  // Función para abrir el explorador de archivos compatible con Web y Celular
   void _seleccionarArchivoDBF() async {
-    // SOLUCIÓN: Invocación directa a la clase sin pasar por getters intermedios
-    FilePickerResult? result = await FilePicker.pickFiles(
+    FilePickerResult? result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['dbf'], // Filtro estricto para archivos de Forrajería
+      allowedExtensions: ['dbf'],
+      withData: true, // 🚀 OBLIGATORIO PARA WEB: Fuerza a cargar los bytes en memoria
     );
 
     if (result != null) {
       setState(() {
         _nombreArchivoSeleccionado = result.files.single.name;
-        _rutaArchivo = result.files.single.path;
+        _archivoBytes = result.files.single.bytes; // Captura los bytes directamente
       });
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -54,7 +54,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           // 1. CONTROL DE RECEPCIÓN Y PARSEO DE ARCHIVO BINARIO DBF
           Container(
             padding: const EdgeInsets.all(20),
-            color: const Color(0xFF00468C).withValues(alpha: 0.1),
+            color: const Color(0xFF00468C).withAlpha(25),
             child: Column(
               children: [
                 Row(
@@ -74,8 +74,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                               _nombreArchivoSeleccionado,
                               style: TextStyle(
                                   fontSize: 13,
-                                  fontWeight: _rutaArchivo != null ? FontWeight.bold : FontWeight.normal,
-                                  color: _rutaArchivo != null ? const Color(0xFF00468C) : Colors.black54
+                                  fontWeight: _archivoBytes != null ? FontWeight.bold : FontWeight.normal,
+                                  color: _archivoBytes != null ? const Color(0xFF00468C) : Colors.black54
                               )
                           ),
                         ],
@@ -93,7 +93,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ),
                   ],
                 ),
-                if (_rutaArchivo != null || _nombreArchivoSeleccionado != "Ningún archivo seleccionado")
+                if (_archivoBytes != null) // 🚀 Condición corregida
                   Padding(
                     padding: const EdgeInsets.only(top: 12.0),
                     child: SizedBox(
@@ -106,22 +106,16 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                         ),
                         onPressed: () async {
-                          if (_rutaArchivo != null) {
-                            // Extrae la ráfaga de bytes reales para alimentar el DbfParser
-                            final fileBytes = await XFile(_rutaArchivo!).readAsBytes();
-                            productosCtrl.procesarArchivoDbf(fileBytes);
+                          if (_archivoBytes != null) {
+                            // 🚀 Le pasamos los bytes directos. Asegurate de que adentro de tu
+                            // 'productosCtrl.procesarArchivoDbf' uses un código http.MultipartRequest
+                            // que use http.MultipartFile.fromBytes() apuntando a tu backend de Render.
+                            await productosCtrl.procesarArchivoDbf(_archivoBytes!, _nombreArchivoSeleccionado);
 
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text('¡$_nombreArchivoSeleccionado procesado masivamente!'),
+                                content: Text('¡$_nombreArchivoSeleccionado enviado a procesar masivamente!'),
                                 backgroundColor: const Color(0xFF00468C),
-                              ),
-                            );
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Error: No se pudo obtener la ruta física del archivo.'),
-                                backgroundColor: Colors.redAccent,
                               ),
                             );
                           }
@@ -148,14 +142,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     ? IconButton(
                   icon: const Icon(Icons.clear),
                   onPressed: () {
-                    _buscadorController.clear();
-                    productosCtrl.filtrarProductos("");
-                    setState(() {});
+                    setState(() { // 🚀 CORREGIDO: setState envuelve la limpieza para redibujar la cruz
+                      _buscadorController.clear();
+                      productosCtrl.filtrarProductos("");
+                    });
                   },
                 )
                     : null,
                 filled: true,
-                fillColor: Colors.grey.withValues(alpha: 0.1),
+                fillColor: Colors.grey.withAlpha(25),
                 border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none
@@ -186,13 +181,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: Colors.black.withValues(alpha: 0.1)),
+                        side: BorderSide(color: Colors.black.withAlpha(25)),
                       ),
                       child: ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.grey.withValues(alpha: 0.15),
+                            color: Colors.grey.withAlpha(38),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
