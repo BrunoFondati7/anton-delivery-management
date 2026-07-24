@@ -1,17 +1,29 @@
-# forrajeria_anton_envios
+# 🚚 Anton Delivery Management
 
-A new Flutter project.
+**Anton Delivery Management** is a comprehensive logistics and home delivery management system designed to optimize dispatch workflows for retail businesses. The platform centralizes order processing, delivery route assignment, and shipment tracking, reducing wait times and improving inventory control in transit.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+### 🔑 Key Features
 
-A few resources to get you started if this is your first Flutter project:
+* **Order & Dispatch Tracking:** Order intake, lifecycle status tracking (Pending, In Transit, Delivered), and route sheet assignment.
+* **Cross-Platform Mobile Interface:** Smooth user experience for drivers and staff to process and update shipments on the go.
+* **Retail System Integration:** Sales synchronization with local point-of-sale (POS) systems and real-time inventory updates.
+* **Scalable Architecture:** Structured code following software engineering best practices, maintainability, and modularity.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+---
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 🛠️ Tech Stack
+
+#### **Frontend / Mobile App**
+* **Framework:** Flutter
+* **Language:** Dart
+
+#### **Backend / API**
+* **Language:** Java
+* **Framework:** Spring Boot
+* **Database:** MySQL / SQLite
+
+#### **Tools & Environment**
+* **Version Control:** Git & GitHub
+* **Build Tools:** Gradle / Maven
