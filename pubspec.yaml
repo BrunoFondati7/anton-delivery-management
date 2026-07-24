@@ -1,41 +1,36 @@
 name: forrajeria_anton_envios
 description: "A new Flutter project."
-# The following line prevents the package from being accidentally published to
-# pub.dev using `flutter pub publish`. This is preferred for private packages.
-publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+publish_to: 'none'
 
-# The following defines the version and build number for your application.
-# A version number is three numbers separated by dots, like 1.2.43
-# followed by an optional build number separated by a +.
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.5
+  sdk: '>=3.5.0 <4.0.0' # Ajustado para dar compatibilidad nativa a las versiones de tus librerías
 
-# Dependencies specify other packages that your package needs in order to work.
 dependencies:
   flutter:
     sdk: flutter
   intl: ^0.19.0
   shared_preferences: ^2.3.0
-
   cupertino_icons: ^1.0.8
   url_launcher: ^6.3.2
   file_picker: ^11.0.2
   cross_file: ^0.3.5+2
   http: ^1.6.0
   image_picker: ^1.0.7
+  share_plus: ^7.2.1
+
+  # 🚀 NUEVA: Para el envío gratuito de mails de recuperación (EmailJS)
+  emailjs: ^4.0.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
-# The following section is specific to Flutter packages.
 flutter:
-  # Habilita el uso de los íconos nativos de Material Design
   uses-material-design: true
 
-  # 👈 SECCIÓN CORREGIDA: Declaración oficial de recursos de tu proyecto
+  # 🎨 SECCIÓN DE RECURSOS CORREGIDA Y OPTIMIZADA MULTIPLATAFORMA
   assets:
-    - assets\images\Intro.png
+    - assets/images/Intro.png

@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../shared/api_service.dart'; // Ajustá la ruta según tu proyecto
 import 'admin_panel_page.dart';     // Importante para abrir el panel centralizado
@@ -9,15 +10,37 @@ class CatalogoPage extends StatefulWidget {
   State<CatalogoPage> createState() => _CatalogoPageState();
 }
 
-class _CatalogoPageState extends State<CatalogoPage> {
+// 🎬 INYECTADO: TickerProviderStateMixin para el motor de fluidos dinámicos en el fondo
+class _CatalogoPageState extends State<CatalogoPage> with TickerProviderStateMixin {
   List<dynamic> _productos = [];
   bool _cargando = false;
   final TextEditingController _searchController = TextEditingController();
+
+  // 🎬 CONTROLADORES DE ANIMACIÓN
+  late AnimationController _glowController;
+  late Animation<double> _glowAnimation;
 
   @override
   void initState() {
     super.initState();
     _realizarBusqueda(""); // Carga inicial con el catálogo completo de activos
+
+    // 🪐 CONFIGURACIÓN DEL GLOW VIVO (Efecto oscilación suave en el fondo oscuro)
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    )..repeat(reverse: true);
+
+    _glowAnimation = Tween<double>(begin: 0.95, end: 1.05).animate(
+      CurvedAnimation(parent: _glowController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _glowController.dispose(); // 🚀 Limpieza obligatoria del Ticker
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _realizarBusqueda(String termino) async {
@@ -32,128 +55,201 @@ class _CatalogoPageState extends State<CatalogoPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xfff8f9fa),
+      backgroundColor: const Color(0xFF02040A), // 🌙 Base ultra oscura unificada para maximizar el contraste web
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         title: const Text(
           'Forrajería Antón - Catálogo',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 1),
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 0.5),
         ),
-        backgroundColor: const Color(0xff008f7a),
+        backgroundColor: Colors.white.withOpacity(0.01), // AppBar traslúcido unificado
         elevation: 0,
-        // BOTÓN DE ACCESO AL PANEL DE CONTROL UNIFICADO
+        flexibleSpace: ClipRRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(color: Colors.transparent),
+          ),
+        ),
+        shape: Border(bottom: BorderSide(color: Colors.white.withOpacity(0.05), width: 1)),
+        iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            icon: const Icon(Icons.admin_panel_settings, color: Colors.white),
+            icon: const Icon(Icons.admin_panel_settings, color: Colors.white, size: 26),
             tooltip: "Panel de Control Interno",
             onPressed: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => const AdminPanelPage()),
               ).then((_) {
-                // Al volver del panel de administración, refresca el catálogo público
-                // por si diste de baja o alta algún producto desde el switch.
                 _realizarBusqueda(_searchController.text);
               });
             },
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 14),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          children: [
-            // BARRA DE BÚSQUEDA MINIMALISTA
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
+      body: Stack(
+        children: [
+          // 🪐 FIXED STACK: Positioned como hijo directo raíz - Foco Violeta superior izquierdo
+          Positioned(
+            top: -60,
+            left: -60,
+            child: ScaleTransition(
+              scale: _glowAnimation,
+              child: Container(
+                width: 350,
+                height: 350,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF7C3AED).withOpacity(0.18),
+                      const Color(0xFF7C3AED).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 🪐 FIXED STACK: Positioned como hijo directo raíz - Foco Azul Eléctrico inferior derecho
+          Positioned(
+            bottom: -40,
+            right: -80,
+            child: ScaleTransition(
+              scale: _glowAnimation,
+              child: Container(
+                width: 440,
+                height: 440,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF2F80ED).withOpacity(0.25),
+                      const Color(0xFF2F80ED).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // CAPA DE CONTENIDO PRINCIPAL
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                children: [
+                  const SizedBox(height: 4),
+                  // BARRA DE BÚSQUEDA LIQUID GLASS
+                  _buildTarjetaCrystal(
+                    radio: 16,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) => _realizarBusqueda(value),
+                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
+                        decoration: InputDecoration(
+                          hintText: 'Buscar alimento, accesorio, marca...',
+                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.35)),
+                          prefixIcon: const Icon(Icons.search, color: Color(0xFF00D2FF), size: 22), // Detalle cian
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // RESULTADOS EN GRID DINÁMICO CRISTALIZADO
+                  Expanded(
+                    child: _cargando
+                        ? const Center(child: CircularProgressIndicator(color: Color(0xFF2F80ED)))
+                        : _productos.isEmpty
+                        ? Center(child: Text('No se encontraron productos.', style: TextStyle(fontSize: 16, color: Colors.white.withOpacity(0.4))))
+                        : GridView.builder(
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 320,
+                        childAspectRatio: 4 / 3,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                      ),
+                      itemCount: _productos.length,
+                      itemBuilder: (context, index) {
+                        final p = _productos[index];
+                        return _buildTarjetaCrystal(
+                          radio: 16,
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // Badge de la Familia traslúcido
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF00D2FF).withOpacity(0.04), // Fondo oscuro sutil unificado
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: const Color(0xFF00D2FF).withOpacity(0.2), width: 0.8),
+                                      ),
+                                      child: Text(
+                                        p['familia'] ?? 'GENERAL',
+                                        style: const TextStyle(color: Color(0xFF00D2FF), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 0.3),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      p['nombre'] ?? '',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white, height: 1.3),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Cód: ${p['codigo']}',
+                                      style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.35)),
+                                    ),
+                                  ],
+                                ),
+                                // PRECIO DESTACADO BLANCO/ZENTRA HIGH CONTRAST
+                                Text(
+                                  '\$${p['precio']}',
+                                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 0.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ],
               ),
-              child: TextField(
-                controller: _searchController,
-                onChanged: (value) => _realizarBusqueda(value), // Busca en tiempo real mientras escribe
-                decoration: const InputDecoration(
-                  hintText: 'Buscar alimento, accesorio, marca...',
-                  hintStyle: TextStyle(color: Colors.grey),
-                  prefixIcon: Icon(Icons.search, color: Color(0xff008f7a)),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-                ),
-              ),
             ),
-            const SizedBox(height: 24),
+          ),
+        ],
+      ),
+    );
+  }
 
-            // RESULTADOS EN GRID DINÁMICO
-            Expanded(
-              child: _cargando
-                  ? const Center(child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(Color(0xff008f7a))))
-                  : _productos.isEmpty
-                  ? const Center(child: Text('No se encontraron productos.', style: TextStyle(fontSize: 16, color: Colors.grey)))
-                  : GridView.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 320, // Ajuste fluido para pantallas web
-                  childAspectRatio: 4 / 3,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                ),
-                itemCount: _productos.length,
-                itemBuilder: (context, index) {
-                  final p = _productos[index];
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.grey.withOpacity(0.2)),
-                    ),
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Badge de la Familia / Categoría
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: const Color(0xff008f7a).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                p['familia'] ?? 'GENERAL',
-                                style: const TextStyle(color: Color(0xff008f7a), fontSize: 10, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              p['nombre'] ?? '',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xff2d3748)),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Cód: ${p['codigo']}',
-                              style: const TextStyle(fontSize: 11, color: Colors.grey),
-                            ),
-                          ],
-                        ),
-                        // PRECIO DESTACADO
-                        Text(
-                          '\$${p['precio']}',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xffe67e22)),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+  // 🔥 EL FIX MAESTRO PARA EL CELULAR: Cambiado el color a la base oscura con opacidad calibrada
+  Widget _buildTarjetaCrystal({required Widget child, double radio = 22}) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radio),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12), // Desenfoque optimizado para navegadores móviles
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF040712).withOpacity(0.35), // Fuerza al motor gráfico web a transparentar de forma limpia
+            borderRadius: BorderRadius.circular(radio),
+            border: Border.all(color: Colors.white.withOpacity(0.05), width: 1.0),
+          ),
+          child: child,
         ),
       ),
     );

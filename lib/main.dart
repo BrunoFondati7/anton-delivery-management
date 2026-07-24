@@ -17,11 +17,13 @@ class ForrajeriaApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        // Definimos el azul como color primordial del sistema
+        // 🪐 El esquema de colores base para los componentes nativos
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF00468C), // Un azul sólido de base
-          brightness: Brightness.light,
+          seedColor: const Color(0xFF2F80ED), // 🔥 Tu Azul Eléctrico unificado de Zentra
+          brightness: Brightness.dark,       // 🌙 Pasa los íconos de la batería/hora del celular a Blanco
         ),
+        // 🚀 EL FIX DEFINITIVO: Esta propiedad va acá afuera, directo en el ThemeData
+        scaffoldBackgroundColor: const Color(0xFF040712), // Fondo negro absoluto anti-flashes en transiciones
       ),
 
       // La aplicación arranca de forma nativa por la pantalla de Autenticación (Splash -> Login)

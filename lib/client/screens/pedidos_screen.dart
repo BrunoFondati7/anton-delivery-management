@@ -2,26 +2,54 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../shared/api_service.dart';
-import '../../shared/models/producto.dart'; //
+import '../../shared/models/producto.dart';
 import '../controllers/carrito_controller.dart';
 
 class PedidosScreen extends StatefulWidget {
   const PedidosScreen({super.key});
 
   @override
+  Widget build(BuildContext context) {
+    return const _PedidosScreenContent();
+  }
+
+  @override
   State<PedidosScreen> createState() => _PedidosScreenState();
 }
 
-class _PedidosScreenState extends State<PedidosScreen> {
+class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateMixin {
   final TextEditingController _searchController = TextEditingController();
   String _filtroBusqueda = "";
   List<dynamic> _pedidosCompletos = [];
   late Future<List<dynamic>> _futurePedidos;
 
+  // 🎬 CONTROLADORES DE ANIMACIÓN
+  late AnimationController _glowController;
+  late Animation<double> _glowAnimation;
+
+  // 🚀 ESTADO DE PROCESAMIENTO
+  String? _pedidoProcesandoId;
+
   @override
   void initState() {
     super.initState();
-    _futurePedidos = ApiService.obtenerHistorialPedidos(); // Consulta directa a Postgres
+    _futurePedidos = ApiService.obtenerHistorialPedidos();
+
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    )..repeat(reverse: true);
+
+    _glowAnimation = Tween<double>(begin: 0.94, end: 1.06).animate(
+      CurvedAnimation(parent: _glowController, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _glowController.dispose();
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _refrescarHistorial() async {
@@ -33,154 +61,208 @@ class _PedidosScreenState extends State<PedidosScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFF02040A),
       extendBodyBehindAppBar: true,
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xffbfe3f1),
-              Color(0xfff8f9fa),
-              Color(0xffa1c4fd),
-            ],
+      body: Stack(
+        children: [
+          // GLOW 1
+          Positioned(
+            top: -60,
+            left: -60,
+            child: ScaleTransition(
+              scale: _glowAnimation,
+              child: Container(
+                width: 360,
+                height: 360,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF7C3AED).withOpacity(0.18),
+                      const Color(0xFF7C3AED).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. CABECERA CON LOGO INTERNO Y TÍTULO
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(0.3),
-                        border: Border.all(color: const Color(0xff0d1b2a).withOpacity(0.15)),
+
+          // GLOW 2
+          Positioned(
+            bottom: -60,
+            right: -60,
+            child: ScaleTransition(
+              scale: _glowAnimation,
+              child: Container(
+                width: 400,
+                height: 400,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFF2F80ED).withOpacity(0.25),
+                      const Color(0xFF2F80ED).withOpacity(0.0),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // CAPA DE CONTENIDO
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. CABECERA
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                  child: Row(
+                    children: [
+                      _buildTarjetaCrystal(
+                        radio: 25,
+                        child: Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white.withOpacity(0.05), width: 1),
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(25),
+                            child: Image.asset(
+                              'assets/logo_anton.png',
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) => Icon(Icons.pets, color: Colors.white.withOpacity(0.4)),
+                            ),
+                          ),
+                        ),
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(25),
-                        child: Image.asset(
-                          'assets/logo_anton.png', // Tu ovejero alemán
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => const Icon(Icons.pets, color: Color(0xff061a37)),
+                      const SizedBox(width: 16),
+                      const Text(
+                        "Mis Compras",
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // 2. BARRA DE BÚSQUEDA
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
+                  child: _buildTarjetaCrystal(
+                    radio: 18,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) {
+                          setState(() {
+                            _filtroBusqueda = value.toLowerCase().trim();
+                          });
+                        },
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+                        decoration: InputDecoration(
+                          hintText: "Buscar por dirección o fecha...",
+                          hintStyle: TextStyle(color: Colors.white.withOpacity(0.35)),
+                          prefixIcon: Icon(Icons.search, color: Colors.white.withOpacity(0.5)),
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 14),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 16),
-                    const Text(
-                      "Mis Compras", // 👈 Nombre más comercial y directo para el cliente
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xff0d1b2a),
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // 2. BARRA DE BÚSQUEDA
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.25),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: const Color(0xff0d1b2a).withOpacity(0.12), width: 1.5),
-                  ),
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (value) {
-                      setState(() {
-                        _filtroBusqueda = value.toLowerCase().trim();
-                      });
-                    },
-                    style: const TextStyle(color: Color(0xff0d1b2a), fontWeight: FontWeight.w500),
-                    decoration: InputDecoration(
-                      hintText: "Buscar por dirección o fecha...",
-                      hintStyle: TextStyle(color: const Color(0xff0d1b2a).withOpacity(0.4)),
-                      prefixIcon: const Icon(Icons.search, color: Color(0xff061a37)),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
                   ),
                 ),
-              ),
 
-              const SizedBox(height: 16),
+                const SizedBox(height: 20),
 
-              // 3. LISTADO HISTÓRICO SIMPLE DESDE POSTGRES
-              // Eliminamos toda la lógica de filtrado por estados de entrega complejos
-              Expanded(
-                child: RefreshIndicator(
-                  color: const Color(0xff008f7a),
-                  onRefresh: _refrescarHistorial,
-                  child: FutureBuilder<List<dynamic>>(
-                    future: _futurePedidos,
-                    builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Center(child: CircularProgressIndicator(color: Color(0xff008f7a)));
-                      }
+                // 3. LISTADO
+                Expanded(
+                  child: RefreshIndicator(
+                    color: const Color(0xFF2F80ED),
+                    onRefresh: _refrescarHistorial,
+                    child: FutureBuilder<List<dynamic>>(
+                      future: _futurePedidos,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return const Center(child: CircularProgressIndicator(color: Color(0xFF2F80ED)));
+                        }
 
-                      if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                        return _buildEstadoVacio();
-                      }
+                        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                          return _buildEstadoVacio();
+                        }
 
-                      _pedidosCompletos = snapshot.data!;
+                        _pedidosCompletos = snapshot.data!;
 
-                      List<dynamic> pedidosFiltrados = _pedidosCompletos.where((pedido) {
-                        String direccion = (pedido['direccion'] ?? '').toString().toLowerCase();
-                        String fecha = (pedido['fechaCreacion'] ?? '').toString().toLowerCase();
-                        return direccion.contains(_filtroBusqueda) || fecha.contains(_filtroBusqueda);
-                      }).toList();
+                        List<dynamic> pedidosFiltrados = _pedidosCompletos.where((pedido) {
+                          String direccion = (pedido['direccion'] ?? '').toString().toLowerCase();
+                          String fecha = (pedido['fechaCreacion'] ?? '').toString().toLowerCase();
+                          return direccion.contains(_filtroBusqueda) || fecha.contains(_filtroBusqueda);
+                        }).toList();
 
-                      if (pedidosFiltrados.isEmpty) {
-                        return ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 100),
-                            Center(
-                              child: Text(
-                                "No se encontraron coincidencias.",
-                                style: TextStyle(color: Color(0xff0d1b2a), fontSize: 15, fontWeight: FontWeight.w500),
+                        if (pedidosFiltrados.isEmpty) {
+                          return ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              const SizedBox(height: 100),
+                              Center(
+                                child: Text(
+                                  "No se encontraron coincidencias.",
+                                  style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15, fontWeight: FontWeight.w500),
+                                ),
                               ),
-                            ),
-                          ],
-                        );
-                      }
+                            ],
+                          );
+                        }
 
-                      return ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
-                        itemCount: pedidosFiltrados.length,
-                        itemBuilder: (context, index) {
-                          return _buildTarjetaPedidoSimpleCrystal(pedidosFiltrados[index]);
-                        },
-                      );
-                    },
+                        return ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
+                          itemCount: pedidosFiltrados.length,
+                          itemBuilder: (context, index) {
+                            return _buildTarjetaPedidoSimpleCrystal(pedidosFiltrados[index]);
+                          },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTarjetaCrystal({required Widget child, double radio = 22}) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radio),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF040712).withOpacity(0.35),
+            borderRadius: BorderRadius.circular(radio),
+            border: Border.all(color: Colors.white.withOpacity(0.05), width: 1.0),
+          ),
+          child: child,
         ),
       ),
     );
   }
 
-  // Tarjeta Crystal limpia enfocada en Re-compra rápida (Sin datos de estado logístico)
   Widget _buildTarjetaPedidoSimpleCrystal(Map<String, dynamic> pedido) {
     String direccion = pedido['direccion'] ?? 'Retiro por Local';
     double total = (pedido['total'] ?? 0.0).toDouble();
+    String idPedido = (pedido['id'] ?? pedido['idPedido'] ?? pedido['fechaCreacion']).toString();
+
+    bool estaCargando = _pedidoProcesandoId == idPedido;
 
     String fechaFormateada = "Fecha no disponible";
     if (pedido['fechaCreacion'] != null) {
@@ -199,89 +281,88 @@ class _PedidosScreenState extends State<PedidosScreen> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.25),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: const Color(0xff0d1b2a).withOpacity(0.14), width: 1.8),
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        direccion,
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xff0d1b2a)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+      child: _buildTarjetaCrystal(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      direccion,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    Text(
-                      fechaFormateada,
-                      style: TextStyle(fontSize: 13, color: const Color(0xff0d1b2a).withOpacity(0.6), fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      "$cantProductos ${cantProductos == 1 ? 'producto' : 'productos'}",
-                      style: TextStyle(fontSize: 14, color: const Color(0xff0d1b2a).withOpacity(0.65), fontWeight: FontWeight.w500),
-                    ),
-                    Text(
-                      '\$${total.toStringAsFixed(0)}',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xff0d1b2a)),
-                    ),
-                  ],
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12.0),
-                  child: Divider(color: Colors.black12, height: 1),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(
-                            side: const BorderSide(color: Color(0xff061a37), width: 1.5),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          onPressed: () => _mostrarDetallePedidoModal(context, pedido),
-                          child: const Text("Ver detalle", style: TextStyle(color: Color(0xff061a37), fontWeight: FontWeight.bold, fontSize: 14)),
+                  ),
+                  Text(
+                    fechaFormateada,
+                    style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.4), fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    "$cantProductos ${cantProductos == 1 ? 'producto' : 'productos'}",
+                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.45), fontWeight: FontWeight.w500),
+                  ),
+                  Text(
+                    '\$${total.toStringAsFixed(0)}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12.0),
+                child: Divider(color: Colors.white.withOpacity(0.05), height: 1),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(color: Colors.white.withOpacity(0.2), width: 1.2),
+                          backgroundColor: Colors.white.withOpacity(0.02),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
+                        onPressed: () => _mostrarDetallePedidoModal(context, pedido),
+                        child: Text("Ver detalle", style: TextStyle(color: Colors.white.withOpacity(0.65), fontWeight: FontWeight.bold, fontSize: 14)),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xff061a37),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            elevation: 0,
-                          ),
-                          onPressed: () => _clonarPedidoAlCarritoInteligente(pedido), // Sincroniza códigos viejos con precios de hoy
-                          child: const Text("Repetir compra", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 42,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2F80ED),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          elevation: 0,
+                          shadowColor: const Color(0xFF2F80ED).withOpacity(0.25),
                         ),
+                        onPressed: estaCargando ? null : () => _clonarPedidoAlCarritoInteligente(pedido, idPedido),
+                        child: estaCargando
+                            ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
+                        )
+                            : const Text("Repetir compra", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.3)),
                       ),
                     ),
-                  ],
-                )
-              ],
-            ),
+                  ),
+                ],
+              )
+            ],
           ),
         ),
       ),
@@ -291,17 +372,17 @@ class _PedidosScreenState extends State<PedidosScreen> {
   Widget _buildEstadoVacio() {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      children: const [
-        SizedBox(height: 150),
+      children: [
+        const SizedBox(height: 150),
         Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.assignment_outlined, size: 48, color: Color(0xff061a37)),
-              SizedBox(height: 12),
+              Icon(Icons.assignment_outlined, size: 48, color: Colors.white.withOpacity(0.2)),
+              const SizedBox(height: 16),
               Text(
                 "Aún no tienes compras registradas",
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: Color(0xff0d1b2a)),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: Colors.white.withOpacity(0.4)),
               ),
             ],
           ),
@@ -310,48 +391,65 @@ class _PedidosScreenState extends State<PedidosScreen> {
     );
   }
 
-  void _clonarPedidoAlCarritoInteligente(Map<String, dynamic> pedido) async {
+  // 🚀 MÉTODO ULTRA OPTIMIZADO PARA REPETIR COMPRA
+  void _clonarPedidoAlCarritoInteligente(Map<String, dynamic> pedido, String idPedido) async {
     if (pedido['items'] == null) return;
+
+    setState(() {
+      _pedidoProcesandoId = idPedido;
+    });
 
     List<dynamic> itemsHistoricos = pedido['items'];
     final carrito = CarritoController();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Actualizando precios de los productos... 🔄'), duration: Duration(seconds: 1)),
-    );
-
     try {
+      // 🚀 Consulta optimizada en segundo plano
       List<dynamic> catalogoVigenteJson = await ApiService.buscarProductos("");
 
       for (var itemHist in itemsHistoricos) {
-        String codigoHist = itemHist['producto_codigo'] ?? itemHist['codigo'] ?? '';
+        String codigoHist = (itemHist['producto_codigo'] ?? itemHist['codigo'] ?? '').toString().trim();
         int cantidadHist = _parseInt(itemHist['cantidad'].toString());
 
         var productoActualJson = catalogoVigenteJson.firstWhere(
-              (p) => (p['codigo'] ?? '').toString().trim() == codigoHist.trim(),
+              (p) => (p['codigo'] ?? '').toString().trim() == codigoHist,
           orElse: () => null,
         );
 
-        if (productoActualJson != null) {
-          Producto productoActualizado = Producto(
-            codigo: codigoHist,
-            nombre: productoActualJson['nombre'] ?? itemHist['producto_nombre'] ?? 'Producto',
-            precio: (productoActualJson['precio'] ?? 0.0).toDouble(), // Mapea el precio actual del servidor
-            familia: productoActualJson['familia'] ?? 'VARIOS',
-          );
+        // Si el producto existe en el catálogo actual, lo crea con precio actualizado
+        String nombre = productoActualJson != null ? (productoActualJson['nombre'] ?? 'Producto') : (itemHist['producto_nombre'] ?? 'Producto');
+        double precio = productoActualJson != null ? (productoActualJson['precio'] ?? 0.0).toDouble() : (itemHist['precio_unitario'] ?? 0.0).toDouble();
+        String familia = productoActualJson != null ? (productoActualJson['familia'] ?? 'VARIOS') : 'VARIOS';
 
-          for (int i = 0; i < cantidadHist; i++) {
-            carrito.agregarProducto(productoActualizado);
-          }
+        Producto productoActualizado = Producto(
+          codigo: codigoHist,
+          nombre: nombre,
+          precio: precio,
+          familia: familia,
+        );
+
+        // 🚀 Agrega en lote
+        for (int i = 0; i < cantidadHist; i++) {
+          carrito.agregarProducto(productoActualizado);
         }
       }
 
       if (!mounted) return;
+
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('¡Agregados al carrito con precios actualizados! 🛒'), backgroundColor: Color(0xff008f7a)),
+        const SnackBar(
+          content: Text('¡Productos agregados al carrito con éxito! 🛒'),
+          backgroundColor: Color(0xFF00D2FF),
+          duration: Duration(seconds: 2),
+        ),
       );
     } catch (e) {
       print("Error al sincronizar precios: $e");
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pedidoProcesandoId = null;
+        });
+      }
     }
   }
 
@@ -365,16 +463,26 @@ class _PedidosScreenState extends State<PedidosScreen> {
         return ClipRRect(
           borderRadius: const BorderRadius.only(topLeft: Radius.circular(28), topRight: Radius.circular(28)),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
-              color: Colors.white.withOpacity(0.85),
               padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: const Color(0xFF040712).withOpacity(0.92),
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(28),
+                  topRight: Radius.circular(28),
+                ),
+                border: Border.all(
+                  color: Colors.white.withOpacity(0.05),
+                  width: 1.1,
+                ),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text("Detalle de la compra", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xff0d1b2a))),
-                  const SizedBox(height: 14),
+                  const Text("Detalle de la compra", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.3)),
+                  const SizedBox(height: 20),
                   Flexible(
                     child: ListView.builder(
                       shrinkWrap: true,
@@ -386,24 +494,33 @@ class _PedidosScreenState extends State<PedidosScreen> {
                         String nombreItem = item['producto_nombre'] ?? item['nombre'] ?? 'Producto';
 
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6.0),
+                          padding: const EdgeInsets.symmetric(vertical: 7.0),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text("${cantItem}x $nombreItem", style: const TextStyle(fontWeight: FontWeight.w500, color: Color(0xff0d1b2a))),
-                              Text("\$${(precioItem * cantItem).toStringAsFixed(0)}", style: const TextStyle(fontWeight: FontWeight.bold)),
+                              Expanded(
+                                child: Text(
+                                  "${cantItem}x $nombreItem",
+                                  style: const TextStyle(fontWeight: FontWeight.w500, color: Colors.white70),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text("\$${(precioItem * cantItem).toStringAsFixed(0)}", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
                             ],
                           ),
                         );
                       },
                     ),
                   ),
-                  const Divider(height: 24),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20.0),
+                    child: Divider(color: Colors.white.withOpacity(0.05), height: 1),
+                  ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text("Total abonado:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text("\$${(pedido['total'] ?? 0.0).toStringAsFixed(0)}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xff008f7a))),
+                      Text("Total abonado:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white.withOpacity(0.65))),
+                      Text("\$${(pedido['total'] ?? 0.0).toStringAsFixed(0)}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -417,4 +534,13 @@ class _PedidosScreenState extends State<PedidosScreen> {
   }
 
   int _parseInt(String value) => int.tryParse(value) ?? 1;
+}
+
+class _PedidosScreenContent extends StatelessWidget {
+  const _PedidosScreenContent();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox.shrink();
+  }
 }

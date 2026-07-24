@@ -1,10 +1,14 @@
-import 'dart:convert'; // 👈 Crucial para decodificar la foto Base64
+import 'dart:convert';
 import 'dart:ui';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:forrajeria_anton_envios/client/screens/productos_screen.dart';
 import 'package:forrajeria_anton_envios/client/screens/carrito_screen.dart';
-import 'package:forrajeria_anton_envios/client/screens/pedidos_screen.dart'; // 🚀 NUEVO
-import 'package:forrajeria_anton_envios/client/screens/mi_perfil_screen.dart'; // 🚀 NUEVO
+import 'package:forrajeria_anton_envios/client/screens/pedidos_screen.dart';
+import 'package:forrajeria_anton_envios/client/screens/mi_perfil_screen.dart';
+import '../controllers/carrito_controller.dart';
 import '../../shared/utils/calculador_repartos.dart';
 
 class MenuPrincipalScreen extends StatefulWidget {
@@ -14,61 +18,270 @@ class MenuPrincipalScreen extends StatefulWidget {
   State<MenuPrincipalScreen> createState() => _MenuPrincipalScreenState();
 }
 
-class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
-  int _indiceActual = 0; // Controla qué vista se está mostrando
+class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerProviderStateMixin {
+  int _indiceActual = 0;
+  final _carrito = CarritoController();
+
+  // VARIABLES DE PERSISTENCIA LOCAL
+  String _nombrePersistido = "Cliente";
+  String _direccionPersistida = "Cargando dirección...";
+  String _urlFotoNet = "";
+  Uint8List? _avatarBytes; // 🚀 Bytes puros decodificados en memoria
+
+  // BÚSQUEDA EN TIEMPO REAL
+  final TextEditingController _searchController = TextEditingController();
+
+  // Motor de Lava Infinita 3.0
+  late AnimationController _lavaController;
+
+  // Entrada fluida de la interfaz
+  late AnimationController _fadeController;
+  late Animation<double> _interfazFadeAnimation;
+  late Animation<double> _interfazScaleAnimation;
+
+  // Control del Hover del mouse en las categorías
+  int _categoriaHoveredIndex = -1;
 
   @override
-  Widget build(BuildContext context) {
-    // 📨 Captura de argumentos enviados desde el Login / Primeros Pasos
-    final Map<String, dynamic>? datosUsuario =
-    ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+  void initState() {
+    super.initState();
+    _recuperarDatosSesion();
 
-    // Dependiendo del índice, renderizamos la Home nativa, el Historial o el Perfil
-    final List<Widget> pantallas = [
-      _buildHomeNativa(context, datosUsuario), // Índice 0: Tu Home original de categorías
-      const PedidosScreen(),                    // Índice 1: Historial conectado a Postgres
-      const MiPerfilScreen(),                   // Índice 2: Formulario de persistencia local
-    ];
+    _lavaController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 30),
+    )..repeat();
 
-    return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        // Unificación del fondo degradado corporativo
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Color(0xffbfe3f1), // Tu azul claro superior de mockups
-              Color(0xfff8f9fa), // Blanco/azulino intermedio
-              Color(0xffa1c4fd), // Azul suave inferior
-            ],
-          ),
-        ),
-        child: SafeArea(
-          // IndexedStack mantiene vivo el estado (scrolls, filtros) al cambiar entre solapas
-          child: IndexedStack(
-            index: _indiceActual,
-            children: pantallas,
-          ),
-        ),
-      ),
-      // 📱 BARRA DE NAVEGACIÓN INFERIOR UNIFICADA (Estilo exacto de tu maqueta)
-      bottomNavigationBar: _buildBottomNavigationBar(),
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 500),
+    );
+
+    _interfazFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _fadeController, curve: Curves.easeOut),
+    );
+
+    _interfazScaleAnimation = Tween<double>(begin: 0.96, end: 1.0).animate(
+      CurvedAnimation(parent: _fadeController, curve: Curves.easeOutCubic),
+    );
+
+    _fadeController.forward();
+  }
+
+  // 📂 LÓGICA DE RECUPERACIÓN SINCRO CON TUS CLAVES REALES DE LOCALSTORAGE
+  Future<void> _recuperarDatosSesion() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    // 1. Coincidencia exacta con tu LocalStorage: 'user_photo' o 'perfil_foto'
+    String foto = prefs.getString('user_photo') ??
+        prefs.getString('perfil_foto') ??
+        prefs.getString('foto') ?? '';
+
+    // 2. Coincidencia exacta con tu LocalStorage: 'user_name' y 'user_address'
+    String nombre = prefs.getString('user_name') ?? prefs.getString('perfil_nombre') ?? 'Cliente';
+    String direccion = prefs.getString('user_address') ?? prefs.getString('perfil_direccion') ?? 'Dirección no especificada';
+
+    Uint8List? bytesProcesados;
+    String urlProcesada = "";
+
+    if (foto.isNotEmpty) {
+      // 🚀 LIMPIEZA DE FORMATO: Quita comillas externas del LocalStorage Web
+      foto = foto.replaceAll('"', '').trim();
+
+      if (foto.startsWith('http://') || foto.startsWith('https://')) {
+        urlProcesada = foto;
+      } else {
+        try {
+          // Si trae prefijo data:image/...;base64,
+          if (foto.contains(',')) {
+            foto = foto.split(',').last;
+          }
+          // Sanitizamos caracteres de escape o espacios
+          foto = foto.replaceAll('\n', '').replaceAll('\r', '').replaceAll(' ', '').trim();
+
+          // Decodificación directa limpia
+          bytesProcesados = base64Decode(foto);
+        } catch (e) {
+          print("⚠️ Error decodificando foto de perfil Base64: $e");
+        }
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _nombrePersistido = nombre;
+        _direccionPersistida = direccion;
+        _avatarBytes = bytesProcesados;
+        _urlFotoNet = urlProcesada;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _lavaController.dispose();
+    _fadeController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  TextStyle _techTextStyle({required double fontSize, required FontWeight fontWeight, Color color = Colors.white, double letterSpacing = 0.0, List<Shadow>? shadows}) {
+    return TextStyle(
+      fontFamily: 'Orbitron',
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+      shadows: shadows,
     );
   }
 
-  // =========================================================================
-  // 🏡 CONTENEDOR 1: Tu Home original con Categorías y Barra de Búsqueda
-  // =========================================================================
-  Widget _buildHomeNativa(BuildContext context, Map<String, dynamic>? datosUsuario) {
-    String nombreCompleto = datosUsuario?['Nombre'] ?? datosUsuario?['nombre'] ?? 'Cliente';
-    String fotoBase64 = datosUsuario?['FotoPerfil'] ?? datosUsuario?['fotoPerfil'] ?? datosUsuario?['foto_perfil'] ?? '';
-    String direccionUsuario = datosUsuario?['Direccion'] ?? datosUsuario?['direccion'] ?? 'Dirección no especificada';
+  void _ejecutarBusqueda(String valor) {
+    String termino = valor.trim();
+    if (termino.isEmpty) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ProductosScreen(familia: 'BUSQUEDA', terminoBusqueda: termino),
+      ),
+    ).then((_) => _recuperarDatosSesion());
+  }
+
+  // 🖼️ RENDERIZADOR DEL AVATAR CON RETORNO A ÍCONO
+  Widget _buildAvatarHeader() {
+    if (_avatarBytes != null && _avatarBytes!.isNotEmpty) {
+      return ClipOval(
+        child: Image.memory(
+          _avatarBytes!,
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) =>
+          const Icon(Icons.person, color: Color(0xFF00F5D4), size: 28),
+        ),
+      );
+    } else if (_urlFotoNet.isNotEmpty) {
+      return ClipOval(
+        child: Image.network(
+          _urlFotoNet,
+          width: 56,
+          height: 56,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) =>
+          const Icon(Icons.person, color: Color(0xFF00F5D4), size: 28),
+        ),
+      );
+    }
+
+    return const Icon(Icons.person, color: Color(0xFF00F5D4), size: 28);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, dynamic>? datosUsuario =
+    ModalRoute.of(context)?.settings.arguments as Map<String, dynamic>?;
+
+    final double alturaTeclado = MediaQuery.of(context).viewInsets.bottom;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF02040A),
+      resizeToAvoidBottomInset: false,
+      body: Stack(
+        children: [
+          AnimatedBuilder(
+            animation: _lavaController,
+            builder: (context, child) {
+              return CustomPaint(
+                size: Size(MediaQuery.of(context).size.width, MediaQuery.of(context).size.height),
+                painter: AdvancedLavaTexturePainter(
+                  progress: _lavaController.value,
+                  tecladoAbierto: alturaTeclado > 0,
+                ),
+              );
+            },
+          ),
+
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: Container(color: Colors.transparent),
+            ),
+          ),
+
+          SafeArea(
+            child: FadeTransition(
+              opacity: _interfazFadeAnimation,
+              child: ScaleTransition(
+                scale: _interfazScaleAnimation,
+                child: IndexedStack(
+                  index: _indiceActual,
+                  children: [
+                    _buildHomeExtrovertida(context, datosUsuario),
+                    _indiceActual == 1 ? const PedidosScreen() : const SizedBox.shrink(),
+                    _indiceActual == 2 ? const MiPerfilScreen() : const SizedBox.shrink(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+
+      floatingActionButton: _indiceActual == 0
+          ? ValueListenableBuilder(
+        valueListenable: _carrito.items,
+        builder: (context, items, child) {
+          int totalArticulosCarrito = 0;
+          for (var item in items) { totalArticulosCarrito += item.cantidad; }
+          if (totalArticulosCarrito == 0) return const SizedBox.shrink();
+
+          return Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF9D4EDD).withOpacity(0.4),
+                  blurRadius: 25,
+                )
+              ],
+            ),
+            child: FloatingActionButton.extended(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const CarritoScreen()),
+                ).then((_) => setState(() {}));
+              },
+              backgroundColor: const Color(0xFF7B2CBF),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: Colors.white.withOpacity(0.2), width: 1),
+              ),
+              icon: const Icon(Icons.shopping_basket_outlined, color: Colors.white),
+              label: Text(
+                'VER CARRITO ($totalArticulosCarrito)',
+                style: _techTextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 1.0),
+              ),
+            ),
+          );
+        },
+      )
+          : null,
+      bottomNavigationBar: FadeTransition(
+        opacity: _interfazFadeAnimation,
+        child: _buildBottomNavigationBarPremium(),
+      ),
+    );
+  }
+
+  Widget _buildHomeExtrovertida(BuildContext context, Map<String, dynamic>? datosUsuario) {
+    String nombreCompleto = datosUsuario?['Nombre'] ?? datosUsuario?['nombre'] ?? _nombrePersistido;
+    String direccionUsuario = datosUsuario?['Direccion'] ?? datosUsuario?['direccion'] ?? _direccionPersistida;
 
     String primerNombre = nombreCompleto.trim().split(' ').first;
-
     if (primerNombre.isNotEmpty) {
       primerNombre = primerNombre[0].toUpperCase() + primerNombre.substring(1).toLowerCase();
     }
@@ -79,24 +292,32 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
       children: [
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 26.0, vertical: 20.0),
+            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 24.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 20),
-
-                // Cabecera con Identidad y Foto Real
+                const SizedBox(height: 10),
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 30,
-                      backgroundColor: const Color(0xff0d1b2a).withOpacity(0.1),
-                      backgroundImage: fotoBase64.isNotEmpty
-                          ? MemoryImage(base64Decode(fotoBase64))
-                          : null,
-                      child: fotoBase64.isEmpty
-                          ? const Icon(Icons.person, color: Color(0xff0d1b2a), size: 30)
-                          : null,
+                    Container(
+                      padding: const EdgeInsets.all(2.0),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: [Color(0xFF9D4EDD), Color(0xFF00F5D4)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFF0B0F19),
+                        ),
+                        child: _buildAvatarHeader(),
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -104,117 +325,113 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Hola, $primerNombre',
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xff0d1b2a),
-                              letterSpacing: 0.5,
+                            'HOLA, $primerNombre',
+                            style: _techTextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.5,
+                                shadows: [Shadow(color: const Color(0xFF00F5D4).withOpacity(0.3), blurRadius: 10)]
                             ),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 4),
                           Row(
                             children: [
+                              const Icon(Icons.location_on_outlined, color: Color(0xFF00F5D4), size: 14),
+                              const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  direccionUsuario,
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    color: Color(0xff2d3748),
-                                  ),
+                                  direccionUsuario.toUpperCase(),
+                                  style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.5), fontWeight: FontWeight.bold, letterSpacing: 0.5),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              const Icon(Icons.arrow_drop_down, color: Color(0xff0d1b2a)),
                             ],
                           ),
                         ],
                       ),
                     ),
-
-                    // 🛒 BOTÓN FLOTANTE AL CARRITO (Acceso rápido arriba a la derecha)
-                    IconButton(
-                      icon: const Icon(Icons.shopping_cart_outlined, color: Color(0xff061a37), size: 28),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (context) => const CarritoScreen()),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 30),
-
-                // Barra de Búsqueda Operativa
-                Container(
-                  height: 58,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(22),
-                  ),
-                  child: TextField(
-                    style: const TextStyle(color: Color(0xff0d1b2a), fontSize: 16),
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (value) {
-                      String termino = value.trim();
-                      if (termino.isEmpty) return;
-
+                    _buildBotonAccionHeader(Icons.shopping_cart_outlined, () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
-                          builder: (context) => ProductosScreen(
-                            familia: 'BUSQUEDA',
-                            terminoBusqueda: termino,
+                        MaterialPageRoute(builder: (context) => const CarritoScreen()),
+                      ).then((_) => setState(() {}));
+                    }),
+                  ],
+                ),
+                const SizedBox(height: 32),
+
+                // 🔍 BARRA DE BÚSQUEDA
+                _buildTarjetaGlassmorphic(
+                  isHovered: false,
+                  radio: 20,
+                  child: Container(
+                    height: 58,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.search_rounded, color: Color(0xFF00F5D4), size: 24),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            style: _techTextStyle(fontSize: 15, fontWeight: FontWeight.w500, letterSpacing: 0.5),
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: _ejecutarBusqueda,
+                            decoration: InputDecoration(
+                              hintText: 'BUSCAR ALIMENTO, MARCAS...',
+                              hintStyle: TextStyle(color: Colors.white.withOpacity(0.25), fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                              border: InputBorder.none,
+                            ),
                           ),
                         ),
-                      );
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Buscar productos en la forrajería...',
-                      hintStyle: const TextStyle(color: Color(0xff758a9f), fontSize: 16),
-                      prefixIcon: const Icon(Icons.search, color: Color(0xff0d1b2a), size: 24),
-                      filled: true,
-                      fillColor: Colors.transparent,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 18),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: const BorderSide(color: Color(0xff0d1b2a), width: 1.8),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(22),
-                        borderSide: const BorderSide(color: Color(0xff008f7a), width: 2.2),
-                      ),
+                        if (_searchController.text.isNotEmpty)
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, color: Colors.white54, size: 20),
+                            onPressed: () {
+                              setState(() {
+                                _searchController.clear();
+                              });
+                            },
+                          ),
+                      ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
 
-                // Banner de Próximo Reparto
-                _buildTarjetaCrystal(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18.0),
+                _buildTarjetaGlassmorphic(
+                  isHovered: false,
+                  radio: 22,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [const Color(0xFF9D4EDD).withOpacity(0.08), const Color(0xFF00F5D4).withOpacity(0.01)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    padding: const EdgeInsets.all(20.0),
                     child: Row(
                       children: [
-                        const Icon(Icons.local_shipping_outlined, color: Color(0xff061a37), size: 30),
-                        const SizedBox(width: 16),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00F5D4).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.flash_on_rounded, color: Color(0xFF00F5D4), size: 26),
+                        ),
+                        const SizedBox(width: 18),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Próxima salida programada:',
-                                style: TextStyle(fontSize: 13, color: Color(0xff2d3748)),
-                              ),
-                              const SizedBox(height: 2),
+                              Text('PRÓXIMO REPARTO PROGRAMADO', style: _techTextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: const Color(0xFF9D4EDD), letterSpacing: 1.5)),
+                              const SizedBox(height: 6),
                               Text(
-                                '${proximoReparto.diaEntrega} de ${proximoReparto.franjaHoraria}',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xff061a37),
-                                ),
+                                  '${proximoReparto.diaEntrega} • ${proximoReparto.franjaHoraria}'.toUpperCase(),
+                                  style: _techTextStyle(fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 0.5)
                               ),
                             ],
                           ),
@@ -223,25 +440,22 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 38),
 
-                const Text(
-                  'Categorías',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xff0d1b2a),
-                    letterSpacing: 0.5,
-                  ),
+                Text(
+                    'EXPLORAR RUBROS',
+                    style: _techTextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Colors.white70)
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
 
-                // Sección Central de Categorías
-                _buildTarjetaCategoria(
+                _buildTarjetaCategoriaPremium(
                   context: context,
-                  tituloVista: 'Alimento',
+                  index: 0,
+                  titulo: 'ALIMENTOS PREMIUM',
                   familiaBD: 'ALIMENTO BALANCEADO',
+                  tag: 'NUTRICIÓN',
                   icono: '🍖',
+                  gradiente: [const Color(0xFF7B2CBF).withOpacity(0.30), const Color(0xFF03050D).withOpacity(0.05)],
                   alto: 150,
                 ),
                 const SizedBox(height: 16),
@@ -249,27 +463,33 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: _buildTarjetaCategoria(
+                      child: _buildTarjetaCategoriaPremium(
                         context: context,
-                        tituloVista: 'Limpieza',
-                        familiaBD: 'ART. LIMPIEZA',
-                        icono: '🧹',
-                        alto: 130,
+                        index: 1,
+                        titulo: 'HOGAR / VARIOS',
+                        familiaBD: 'VARIOS',
+                        tag: 'EQUIPAMIENTO',
+                        icono: '🪵',
+                        gradiente: [const Color(0xFF24243e).withOpacity(0.30), const Color(0xFF03050D).withOpacity(0.05)],
+                        alto: 160,
                       ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
-                      child: _buildTarjetaCategoria(
+                      child: _buildTarjetaCategoriaPremium(
                         context: context,
-                        tituloVista: 'Hogar / Varios',
-                        familiaBD: 'VARIOS',
-                        icono: '🪵',
-                        alto: 130,
+                        index: 2,
+                        titulo: 'ART. LIMPIEZA',
+                        familiaBD: 'ART. LIMPIEZA',
+                        tag: 'HIGIENE',
+                        icono: '🧹',
+                        gradiente: [const Color(0xFF0f2027).withOpacity(0.30), const Color(0xFF03050D).withOpacity(0.05)],
+                        alto: 160,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 30),
               ],
             ),
           ),
@@ -278,19 +498,31 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
     );
   }
 
-  // =========================================================================
-  // 🎨 COMPONENTES ESTILÍSTICOS (Crystal & Tarjetas)
-  // =========================================================================
-  Widget _buildTarjetaCrystal({required Widget child}) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(22),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+  Widget _buildTarjetaGlassmorphic({required Widget child, required bool isHovered, double radio = 24}) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOutCubic,
+      transform: isHovered ? (Matrix4.identity()..translate(0, -6, 0)) : Matrix4.identity(),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radio),
+        boxShadow: isHovered ? [
+          BoxShadow(
+            color: const Color(0xFF00F5D4).withOpacity(0.12),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          )
+        ] : [],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radio),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.25),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: const Color(0xff0d1b2a).withOpacity(0.15), width: 1.8),
+            color: isHovered ? const Color(0xFF0E1424).withOpacity(0.65) : const Color(0xFF090D1A).withOpacity(0.55),
+            borderRadius: BorderRadius.circular(radio),
+            border: Border.all(
+              color: isHovered ? const Color(0xFF00F5D4).withOpacity(0.4) : Colors.white.withOpacity(0.07),
+              width: 1.2,
+            ),
           ),
           child: child,
         ),
@@ -298,41 +530,110 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
     );
   }
 
-  Widget _buildTarjetaCategoria({
-    required BuildContext context,
-    required String tituloVista,
-    required String familiaBD,
-    required String icono,
-    required double alto
-  }) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ProductosScreen(familia: familiaBD),
-          ),
-        );
-      },
-      child: _buildTarjetaCrystal(
+  Widget _buildBotonAccionHeader(IconData icono, VoidCallback accion) {
+    return _buildTarjetaGlassmorphic(
+      isHovered: false,
+      radio: 14,
+      child: InkWell(
+        onTap: accion,
         child: Container(
-          height: alto,
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(icono, style: const TextStyle(fontSize: 42)),
-              const SizedBox(height: 6),
-              Text(
-                tituloVista,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xff0d1b2a),
-                  letterSpacing: 0.3,
-                ),
+          width: 46,
+          height: 46,
+          alignment: Alignment.center,
+          child: Icon(icono, color: Colors.white, size: 22),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTarjetaCategoriaPremium({
+    required BuildContext context, required int index, required String titulo, required String familiaBD,
+    required String tag, required String icono, required List<Color> gradiente, required double alto,
+  }) {
+    final bool estaHovered = _categoriaHoveredIndex == index;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _categoriaHoveredIndex = index),
+      onExit: (_) => setState(() => _categoriaHoveredIndex = -1),
+      child: _buildTarjetaGlassmorphic(
+        isHovered: estaHovered,
+        radio: 24,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            splashColor: const Color(0xFF00F5D4).withOpacity(0.18),
+            highlightColor: const Color(0xFF9D4EDD).withOpacity(0.1),
+            onTap: () {
+              Navigator.push(context, MaterialPageRoute(builder: (context) => ProductosScreen(familia: familiaBD)));
+            },
+            child: Container(
+              height: alto,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: gradiente, begin: Alignment.topLeft, end: Alignment.bottomRight),
               ),
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(icono, style: const TextStyle(fontSize: 32)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.white.withOpacity(0.1), width: 0.8)
+                        ),
+                        child: Text(tag, style: _techTextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white60, letterSpacing: 0.5)),
+                      )
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(titulo, style: _techTextStyle(fontSize: 14, fontWeight: FontWeight.w900, letterSpacing: 0.2)),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Text('VER CATÁLOGO', style: TextStyle(color: const Color(0xFF00F5D4).withOpacity(0.8), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+                          const SizedBox(width: 4),
+                          Icon(Icons.arrow_forward_rounded, size: 12, color: const Color(0xFF00F5D4).withOpacity(0.8)),
+                        ],
+                      )
+                    ],
+                  )
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNavigationBarPremium() {
+    return Container(
+      padding: const EdgeInsets.only(bottom: 20, left: 24, right: 24, top: 4),
+      color: Colors.transparent,
+      child: _buildTarjetaGlassmorphic(
+        isHovered: false,
+        radio: 24,
+        child: Container(
+          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _buildNavItemPremium(Icons.grid_view_rounded, 'INICIO', _indiceActual == 0, () {
+                setState(() => _indiceActual = 0);
+                _recuperarDatosSesion(); // 🚀 Refresca la foto al volver a la solapa Inicio
+              }),
+              _buildNavItemPremium(Icons.receipt_long_rounded, 'PEDIDOS', _indiceActual == 1, () => setState(() => _indiceActual = 1)),
+              _buildNavItemPremium(Icons.token_rounded, 'PERFIL', _indiceActual == 2, () => setState(() => _indiceActual = 2)),
             ],
           ),
         ),
@@ -340,67 +641,95 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> {
     );
   }
 
-  // =========================================================================
-  // 🧭 COMPONENTE: Barra Inferior Translúcida unificada
-  // =========================================================================
-  Widget _buildBottomNavigationBar() {
-    return Container(
-      padding: const EdgeInsets.only(bottom: 12, left: 16, right: 16, top: 8),
-      color: Colors.transparent, // Deja ver el degradado del contenedor de fondo
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-          child: Container(
-            height: 65,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: const Color(0xff0d1b2a).withOpacity(0.15), width: 1.5),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildNavItem(Icons.home_filled, 'Inicio', _indiceActual == 0, () {
-                  setState(() => _indiceActual = 0);
-                }),
-                _buildNavItem(Icons.assignment_outlined, 'Mis pedidos', _indiceActual == 1, () {
-                  setState(() => _indiceActual = 1); // Abre el historial
-                }),
-                _buildNavItem(Icons.person_outline, 'Mi perfil', _indiceActual == 2, () {
-                  setState(() => _indiceActual = 2); // Abre la persistencia local
-                }),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildNavItem(IconData icono, String etiqueta, bool activo, VoidCallback onTap) {
-    final color = activo ? const Color(0xff061a37) : const Color(0xff0d1b2a).withOpacity(0.4);
+  Widget _buildNavItemPremium(IconData icono, String etiqueta, bool activo, VoidCallback onTap) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        color: Colors.transparent, // Amplía el área de toque interactiva
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.fastOutSlowIn,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: activo ? const Color(0xFF9D4EDD).withOpacity(0.12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          border: activo ? Border.all(color: const Color(0xFF9D4EDD).withOpacity(0.25), width: 1.2) : null,
+        ),
+        child: Row(
           children: [
-            Icon(icono, color: color, size: activo ? 26 : 24),
-            const SizedBox(height: 3),
-            Text(
-              etiqueta,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: activo ? FontWeight.bold : FontWeight.w500,
-              ),
-            ),
+            Icon(icono, color: activo ? const Color(0xFF00F5D4) : Colors.white.withOpacity(0.35), size: 22),
+            if (activo) ...[
+              const SizedBox(width: 8),
+              Text(etiqueta, style: _techTextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+            ]
           ],
         ),
       ),
     );
+  }
+}
+
+// ===================================================================================
+// 🪐 ENGINE ADVANCED 3.1: Ultra-Fast Render Engine
+// ===================================================================================
+class AdvancedLavaTexturePainter extends CustomPainter {
+  final double progress;
+  final bool tecladoAbierto;
+
+  AdvancedLavaTexturePainter({required this.progress, required this.tecladoAbierto});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double baseAngle = progress * 2 * math.pi;
+
+    final double baseCentroY1 = tecladoAbierto ? size.height * 0.12 : size.height * 0.26;
+    final double baseCentroY2 = tecladoAbierto ? size.height * 0.48 : size.height * 0.74;
+
+    // Masa 1: Violeta XL
+    final double x1 = size.width * 0.35 + math.sin(baseAngle) * (size.width * 0.18);
+    final double y1 = baseCentroY1 + math.cos(baseAngle) * 65;
+    final double radio1 = 340 + math.sin(baseAngle * 2) * 35;
+
+    final Paint paintLava1 = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF9D4EDD).withOpacity(0.32),
+          const Color(0xFF7B2CBF).withOpacity(0.08),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: Offset(x1, y1), radius: radio1));
+    canvas.drawCircle(Offset(x1, y1), radio1, paintLava1);
+
+    // Masa 2: Cian XL
+    final double x2 = size.width * 0.65 - math.cos(baseAngle) * (size.width * 0.22);
+    final double y2 = baseCentroY2 + math.sin(baseAngle * 2) * 80;
+    final double radio2 = 400 + math.cos(baseAngle * 45);
+
+    final Paint paintLava2 = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF00F5D4).withOpacity(0.25),
+          const Color(0xFF00BBF9).withOpacity(0.04),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: Offset(x2, y2), radius: radio2));
+    canvas.drawCircle(Offset(x2, y2), radio2, paintLava2);
+
+    // Masa 3: Onda gravitatoria central
+    final double x3 = size.width * 0.5 + math.sin(baseAngle * 2) * 50;
+    final double y3 = size.height * 0.5 + math.sin(baseAngle * 3) * (size.height * 0.15);
+    final double radio3 = 150 + math.cos(baseAngle * 2) * 20;
+
+    final Paint paintLava3 = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          const Color(0xFF00BBF9).withOpacity(0.12),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: Offset(x3, y3), radius: radio3));
+    canvas.drawCircle(Offset(x3, y3), radio3, paintLava3);
+  }
+
+  @override
+  bool shouldRepaint(covariant AdvancedLavaTexturePainter oldDelegate) {
+    return oldDelegate.progress != progress || oldDelegate.tecladoAbierto != tecladoAbierto;
   }
 }

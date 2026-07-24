@@ -2,13 +2,21 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart'; // 🚀 NUEVO: Para leer el teléfono del historial en caliente
+import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  // 🚀 Tu URL real en la nube sin el condicional local para probar directo
-  static const String _baseUrl = 'https://forrajeria-anton-backend.onrender.com/api';
+  // 🛡️ ENTORNO INYECTADO: Leemos las llaves directo desde el compilador de Flutter
+  static const String _baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://forrajeria-anton-backend.onrender.com/api',
+  );
 
-  // 🚀 Conecta las tarjetas del cliente con tu ProductoController en Java
+  static const String _emailJsServiceId = String.fromEnvironment('EMAILJS_SERVICE_ID');
+  static const String _emailJsTemplateId = String.fromEnvironment('EMAILJS_TEMPLATE_ID');
+  static const String _emailJsPublicKey = String.fromEnvironment('EMAILJS_PUBLIC_KEY');
+  static const String _emailJsPrivateKey = String.fromEnvironment('EMAILJS_PRIVATE_KEY');
+
+  // Conecta las tarjetas del cliente con tu ProductoController en Java
   static Future<List<dynamic>> obtenerProductosPorFamilia(String familia) async {
     try {
       final response = await http.get(
@@ -31,11 +39,9 @@ class ApiService {
   /// 📦 ENVÍO MASIVO REAL: Sube los bytes del archivo DBF seleccionados al backend
   static Future<String> importarDbf(Uint8List fileBytes, String fileName) async {
     try {
-      // Ajustado para que pegue en /productos/importar que es tu ruta real en Java
       var request = http.MultipartRequest(
           'POST', Uri.parse('$_baseUrl/productos/importar'));
 
-      // Estructura obligatoria para transferir bytes puros en entornos Web/Desktop
       request.files.add(
         http.MultipartFile.fromBytes(
           'file',
@@ -104,7 +110,7 @@ class ApiService {
       final response = await http.post(
         Uri.parse('$_baseUrl/auth/login'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({'email': email, 'password': password}),
+        body: json.encode({'email': email.trim(), 'password': password}),
       );
 
       if (response.statusCode == 200) {
@@ -124,8 +130,8 @@ class ApiService {
         Uri.parse('$_baseUrl/auth/registro'),
         headers: {'Content-Type': 'application/json'},
         body: json.encode({
-          'nombre': nombre,
-          'email': email,
+          'nombre': nombre.trim(),
+          'email': email.trim(),
           'password': password,
         }),
       );
@@ -142,36 +148,47 @@ class ApiService {
     }
   }
 
-  // Completa los datos logísticos de envío (Etapa 4)
-  static Future<bool> completarPerfil(
-      String email,
-      String telefono,
-      String direccion,
-      String ciudad,
-      String codigoPostal,
-      String fotoPerfilBase64
-      ) async {
+  // Sincroniza el perfil con tu nuevo AuthController de Java
+  static Future<bool> completarPerfil({
+    required String email,
+    required String telefono,
+    required String direccion,
+    required String ciudad,
+    required String codigoPostal,
+    required String fotoPerfil,
+    String? password,
+  }) async {
     try {
-      final response = await http.post(
+      final Map<String, dynamic> payload = {
+        'email': email.trim(),
+        'telefono': telefono.trim(),
+        'direccion': direccion.trim(),
+        'ciudad': ciudad.trim(),
+        'codigoPostal': codigoPostal.trim(),
+        'fotoPerfil': fotoPerfil.trim(),
+        'password': (password != null && password.trim().isNotEmpty) ? password.trim() : "********",
+      };
+
+      final response = await http.put(
         Uri.parse('$_baseUrl/auth/completar-perfil'),
         headers: {'Content-Type': 'application/json'},
-        body: json.encode({
-          'email': email,
-          'telefono': telefono,
-          'direccion': direccion,
-          'ciudad': ciudad,
-          'codigoPostal': codigoPostal,
-          'fotoPerfil': fotoPerfilBase64,
-        }),
+        body: json.encode(payload),
       );
-      return response.statusCode == 200;
+
+      if (response.statusCode == 200) {
+        print("¡Perfil y contraseña actualizados con éxito en PostgreSQL! 💾🟢");
+        return true;
+      } else {
+        print("Error en completar-perfil [${response.statusCode}]: ${response.body}");
+        return false;
+      }
     } catch (e) {
-      print('Error al completar perfil: $e');
+      print('Error de conexión al completar perfil: $e');
       return false;
     }
   }
 
-  // 🚀 Despacha la estructura del ticket completo hacia tu endpoint en Spring Boot para mandar a Telegram
+  // Despacha la estructura del ticket completo hacia tu endpoint en Spring Boot para mandar a Telegram
   static Future<bool> despacharPedidoAJava(Map<String, dynamic> pedidoPayload) async {
     try {
       final response = await http.post(
@@ -187,11 +204,10 @@ class ApiService {
     }
   }
 
-  // 🚀 CORREGIDO: Pide el historial filtrando por el teléfono privado del usuario activo
+  // Pide el historial filtrando por el teléfono privado del usuario activo
   static Future<List<dynamic>> obtenerHistorialPedidos() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      // Buscamos la coincidencia de llaves que dejamos establecida en tu AuthPage
       String telefono = prefs.getString('user_phone') ?? prefs.getString('perfil_telefono') ?? '';
 
       if (telefono.isEmpty) {
@@ -199,7 +215,6 @@ class ApiService {
         return [];
       }
 
-      // Enlazamos el parámetro queryString exacto que espera tu PedidoController en Java
       final response = await http.get(
         Uri.parse('$_baseUrl/pedidos/historial?telefono=${telefono.trim()}'),
       );
@@ -213,6 +228,50 @@ class ApiService {
     } catch (e) {
       print('Error de red al buscar el historial privado: $e');
       return [];
+    }
+  }
+
+  // CIRCUITO DE RECUPERACIÓN SEGURO Y PROTEGIDO CON VARIABLES DE ENTORNO
+  static Future<Map<String, dynamic>?> solicitarClaveProvisoria(String email) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$_baseUrl/auth/recuperar-password'),
+        headers: {'Content-Type': 'application/json'},
+        body: json.encode({'email': email.trim()}),
+      );
+
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> datosBack = json.decode(response.body);
+
+        // 🛡️ LLAMADA BLINDADA: Ahora lee las constantes del compilador sin exponer strings privados
+        final emailJsResponse = await http.post(
+          Uri.parse('https://api.emailjs.com/api/v1.0/email/send'),
+          headers: {'Content-Type': 'application/json'},
+          body: json.encode({
+            'service_id': _emailJsServiceId,
+            'template_id': _emailJsTemplateId,
+            'user_id': _emailJsPublicKey,
+            'accessToken': _emailJsPrivateKey,
+            'template_params': {
+              'to_email': email.trim(),
+              'nombre': datosBack['nombre'],
+              'nueva_clave': datosBack['clave_provisoria'],
+            },
+          }),
+        );
+
+        if (emailJsResponse.statusCode == 200) {
+          print("¡Email de recuperación despachado con éxito por EmailJS!");
+          return datosBack;
+        } else {
+          print("🚨 ALERTA: El backend anduvo JOYAS pero EmailJS rechazó el envío.");
+          return null;
+        }
+      }
+      return null;
+    } catch (e) {
+      print("Error de conexión en circuito de recuperación: $e");
+      return null;
     }
   }
 }
