@@ -19,21 +19,21 @@ class ForrajeriaApp extends StatelessWidget {
         useMaterial3: true,
         // 🪐 El esquema de colores base para los componentes nativos
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2F80ED), // 🔥 Tu Azul Eléctrico unificado de Zentra
+          seedColor: const Color(0xFF2F80ED), // 🔥 Tu Azul Eléctrico unificado
           brightness: Brightness.dark,       // 🌙 Pasa los íconos de la batería/hora del celular a Blanco
         ),
         // 🚀 EL FIX DEFINITIVO: Esta propiedad va acá afuera, directo en el ThemeData
         scaffoldBackgroundColor: const Color(0xFF040712), // Fondo negro absoluto anti-flashes en transiciones
       ),
 
-      // La aplicación arranca de forma nativa por la pantalla de Autenticación (Splash -> Login)
-      home: const AuthPage(),
+      // 👇 Arranca directo en el menú principal para comprar sin login obligatorio
+      home: const MenuPrincipalScreen(),
 
-      // 🚀 SISTEMA DE RUTAS: Mapeado milimétricamente con los Navigators de tu AuthPage
+      // 🚀 SISTEMA DE RUTAS: Conservamos /auth por si necesitás acceder al login/admin
       routes: {
         '/auth': (context) => const AuthPage(),
-        '/catalogo': (context) => const MenuPrincipalScreen(), // 👈 Destino para el Cliente (Menú de compras)
-        '/admin-panel': (context) => const AdminPanelScreen(), // 👈 Destino unificado para el Administrador
+        '/catalogo': (context) => const MenuPrincipalScreen(),
+        '/admin-panel': (context) => const AdminPanelScreen(),
       },
     );
   }

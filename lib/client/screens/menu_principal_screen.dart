@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:forrajeria_anton_envios/client/screens/productos_screen.dart';
 import 'package:forrajeria_anton_envios/client/screens/carrito_screen.dart';
@@ -24,7 +25,7 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
 
   // VARIABLES DE PERSISTENCIA LOCAL
   String _nombrePersistido = "Cliente";
-  String _direccionPersistida = "Cargando dirección...";
+  String _direccionPersistida = "Dirección no especificada";
   String _urlFotoNet = "";
   Uint8List? _avatarBytes; // 🚀 Bytes puros decodificados en memoria
 
@@ -42,9 +43,27 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
   // Control del Hover del mouse en las categorías
   int _categoriaHoveredIndex = -1;
 
+  bool _manejarAtajoTecladoAdmin(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+
+    final bool esCtrlShiftA =
+        HardwareKeyboard.instance.isControlPressed &&
+            HardwareKeyboard.instance.isShiftPressed &&
+            event.logicalKey == LogicalKeyboardKey.keyA;
+
+    final bool esF9 = event.logicalKey == LogicalKeyboardKey.f9;
+
+    if ((esCtrlShiftA || esF9) && mounted) {
+      Navigator.pushNamed(context, '/auth');
+      return true;
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_manejarAtajoTecladoAdmin);
     _recuperarDatosSesion();
 
     _lavaController = AnimationController(
@@ -102,7 +121,7 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
           // Decodificación directa limpia
           bytesProcesados = base64Decode(foto);
         } catch (e) {
-          print("⚠️ Error decodificando foto de perfil Base64: $e");
+          debugPrint("⚠️ Error decodificando foto de perfil Base64: $e");
         }
       }
     }
@@ -119,13 +138,20 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_manejarAtajoTecladoAdmin);
     _lavaController.dispose();
     _fadeController.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
-  TextStyle _techTextStyle({required double fontSize, required FontWeight fontWeight, Color color = Colors.white, double letterSpacing = 0.0, List<Shadow>? shadows}) {
+  TextStyle _techTextStyle({
+    required double fontSize,
+    required FontWeight fontWeight,
+    Color color = Colors.white,
+    double letterSpacing = 0.0,
+    List<Shadow>? shadows,
+  }) {
     return TextStyle(
       fontFamily: 'Orbitron',
       fontSize: fontSize,
@@ -201,14 +227,12 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
               );
             },
           ),
-
           Positioned.fill(
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
               child: Container(color: Colors.transparent),
             ),
           ),
-
           SafeArea(
             child: FadeTransition(
               opacity: _interfazFadeAnimation,
@@ -227,13 +251,14 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
           ),
         ],
       ),
-
       floatingActionButton: _indiceActual == 0
           ? ValueListenableBuilder(
         valueListenable: _carrito.items,
         builder: (context, items, child) {
           int totalArticulosCarrito = 0;
-          for (var item in items) { totalArticulosCarrito += item.cantidad; }
+          for (var item in items) {
+            totalArticulosCarrito += item.cantidad;
+          }
           if (totalArticulosCarrito == 0) return const SizedBox.shrink();
 
           return Container(
@@ -243,7 +268,7 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                 BoxShadow(
                   color: const Color(0xFF9D4EDD).withOpacity(0.4),
                   blurRadius: 25,
-                )
+                ),
               ],
             ),
             child: FloatingActionButton.extended(
@@ -251,7 +276,10 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                 Navigator.push(
                   context,
                   MaterialPageRoute(builder: (context) => const CarritoScreen()),
-                ).then((_) => setState(() {}));
+                ).then((_) {
+                  _recuperarDatosSesion();
+                  setState(() {});
+                });
               },
               backgroundColor: const Color(0xFF7B2CBF),
               foregroundColor: Colors.white,
@@ -285,6 +313,16 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
     if (primerNombre.isNotEmpty) {
       primerNombre = primerNombre[0].toUpperCase() + primerNombre.substring(1).toLowerCase();
     }
+
+    final String saludo = (primerNombre.isEmpty || primerNombre.toLowerCase() == 'cliente')
+        ? '¡HOLA!'
+        : 'HOLA, $primerNombre';
+
+    final String textoDireccion = (direccionUsuario.trim().isEmpty ||
+        direccionUsuario.toLowerCase().contains('no especificada') ||
+        direccionUsuario.toLowerCase().contains('cargando'))
+        ? 'CARGÁ TU ENVÍO AL FINALIZAR EL CARRITO'
+        : direccionUsuario.toUpperCase();
 
     final proximoReparto = CalculadorRepartos.obtenerProximoReparto();
 
@@ -325,12 +363,14 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'HOLA, $primerNombre',
+                            saludo,
                             style: _techTextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: -0.5,
-                                shadows: [Shadow(color: const Color(0xFF00F5D4).withOpacity(0.3), blurRadius: 10)]
+                              fontSize: 24,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5,
+                              shadows: [
+                                Shadow(color: const Color(0xFF00F5D4).withOpacity(0.3), blurRadius: 10),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -340,8 +380,13 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
-                                  direccionUsuario.toUpperCase(),
-                                  style: TextStyle(fontSize: 11, color: Colors.white.withOpacity(0.5), fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                                  textoDireccion,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Colors.white.withOpacity(0.5),
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 0.5,
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -355,7 +400,10 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                       Navigator.push(
                         context,
                         MaterialPageRoute(builder: (context) => const CarritoScreen()),
-                      ).then((_) => setState(() {}));
+                      ).then((_) {
+                        _recuperarDatosSesion();
+                        setState(() {});
+                      });
                     }),
                   ],
                 ),
@@ -377,10 +425,16 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                             controller: _searchController,
                             style: _techTextStyle(fontSize: 15, fontWeight: FontWeight.w500, letterSpacing: 0.5),
                             textInputAction: TextInputAction.search,
+                            onChanged: (_) => setState(() {}),
                             onSubmitted: _ejecutarBusqueda,
                             decoration: InputDecoration(
                               hintText: 'BUSCAR ALIMENTO, MARCAS...',
-                              hintStyle: TextStyle(color: Colors.white.withOpacity(0.25), fontSize: 13, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                              hintStyle: TextStyle(
+                                color: Colors.white.withOpacity(0.25),
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.5,
+                              ),
                               border: InputBorder.none,
                             ),
                           ),
@@ -406,7 +460,10 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                   child: Container(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [const Color(0xFF9D4EDD).withOpacity(0.08), const Color(0xFF00F5D4).withOpacity(0.01)],
+                        colors: [
+                          const Color(0xFF9D4EDD).withOpacity(0.08),
+                          const Color(0xFF00F5D4).withOpacity(0.01),
+                        ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -427,11 +484,19 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('PRÓXIMO REPARTO PROGRAMADO', style: _techTextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: const Color(0xFF9D4EDD), letterSpacing: 1.5)),
+                              Text(
+                                'PRÓXIMO REPARTO PROGRAMADO',
+                                style: _techTextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: const Color(0xFF9D4EDD),
+                                  letterSpacing: 1.5,
+                                ),
+                              ),
                               const SizedBox(height: 6),
                               Text(
-                                  '${proximoReparto.diaEntrega} • ${proximoReparto.franjaHoraria}'.toUpperCase(),
-                                  style: _techTextStyle(fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 0.5)
+                                '${proximoReparto.diaEntrega} • ${proximoReparto.franjaHoraria}'.toUpperCase(),
+                                style: _techTextStyle(fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 0.5),
                               ),
                             ],
                           ),
@@ -443,8 +508,8 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                 const SizedBox(height: 38),
 
                 Text(
-                    'EXPLORAR RUBROS',
-                    style: _techTextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Colors.white70)
+                  'EXPLORAR RUBROS',
+                  style: _techTextStyle(fontSize: 15, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: Colors.white70),
                 ),
                 const SizedBox(height: 18),
 
@@ -505,13 +570,15 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
       transform: isHovered ? (Matrix4.identity()..translate(0, -6, 0)) : Matrix4.identity(),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radio),
-        boxShadow: isHovered ? [
+        boxShadow: isHovered
+            ? [
           BoxShadow(
             color: const Color(0xFF00F5D4).withOpacity(0.12),
             blurRadius: 20,
             offset: const Offset(0, 8),
-          )
-        ] : [],
+          ),
+        ]
+            : [],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radio),
@@ -547,8 +614,14 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
   }
 
   Widget _buildTarjetaCategoriaPremium({
-    required BuildContext context, required int index, required String titulo, required String familiaBD,
-    required String tag, required String icono, required List<Color> gradiente, required double alto,
+    required BuildContext context,
+    required int index,
+    required String titulo,
+    required String familiaBD,
+    required String tag,
+    required String icono,
+    required List<Color> gradiente,
+    required double alto,
   }) {
     final bool estaHovered = _categoriaHoveredIndex == index;
 
@@ -584,12 +657,15 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.05),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.white.withOpacity(0.1), width: 0.8)
+                          color: Colors.white.withOpacity(0.05),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white.withOpacity(0.1), width: 0.8),
                         ),
-                        child: Text(tag, style: _techTextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white60, letterSpacing: 0.5)),
-                      )
+                        child: Text(
+                          tag,
+                          style: _techTextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Colors.white60, letterSpacing: 0.5),
+                        ),
+                      ),
                     ],
                   ),
                   Column(
@@ -599,13 +675,16 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          Text('VER CATÁLOGO', style: TextStyle(color: const Color(0xFF00F5D4).withOpacity(0.8), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
+                          Text(
+                            'VER CATÁLOGO',
+                            style: TextStyle(color: const Color(0xFF00F5D4).withOpacity(0.8), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                          ),
                           const SizedBox(width: 4),
                           Icon(Icons.arrow_forward_rounded, size: 12, color: const Color(0xFF00F5D4).withOpacity(0.8)),
                         ],
-                      )
+                      ),
                     ],
-                  )
+                  ),
                 ],
               ),
             ),
@@ -630,7 +709,7 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
             children: [
               _buildNavItemPremium(Icons.grid_view_rounded, 'INICIO', _indiceActual == 0, () {
                 setState(() => _indiceActual = 0);
-                _recuperarDatosSesion(); // 🚀 Refresca la foto al volver a la solapa Inicio
+                _recuperarDatosSesion(); // 🚀 Refresca los datos al volver a la solapa Inicio
               }),
               _buildNavItemPremium(Icons.receipt_long_rounded, 'PEDIDOS', _indiceActual == 1, () => setState(() => _indiceActual = 1)),
               _buildNavItemPremium(Icons.token_rounded, 'PERFIL', _indiceActual == 2, () => setState(() => _indiceActual = 2)),
@@ -659,7 +738,7 @@ class _MenuPrincipalScreenState extends State<MenuPrincipalScreen> with TickerPr
             if (activo) ...[
               const SizedBox(width: 8),
               Text(etiqueta, style: _techTextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-            ]
+            ],
           ],
         ),
       ),
@@ -701,7 +780,7 @@ class AdvancedLavaTexturePainter extends CustomPainter {
     // Masa 2: Cian XL
     final double x2 = size.width * 0.65 - math.cos(baseAngle) * (size.width * 0.22);
     final double y2 = baseCentroY2 + math.sin(baseAngle * 2) * 80;
-    final double radio2 = 400 + math.cos(baseAngle * 45);
+    final double radio2 = 400 + math.cos(baseAngle * 2) * 35;
 
     final Paint paintLava2 = Paint()
       ..shader = RadialGradient(

@@ -1,12 +1,12 @@
 import 'dart:ui';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart'; // 🚀 Para levantar la sesión activa
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:http/http.dart' as http;
 import '../../shared/api_service.dart';
 import '../controllers/carrito_controller.dart';
 import '../../shared/utils/calculador_repartos.dart';
-import '../../shared/models/producto.dart'; // Asegura acceso a la entidad
-import 'dart:convert'; // 🚀 OBLIGATORIO PARA DECODIFICAR LAS IMÁGENES
-import 'package:http/http.dart' as http;
+import '../../shared/models/producto.dart';
 
 class CarritoScreen extends StatefulWidget {
   const CarritoScreen({super.key});
@@ -15,29 +15,26 @@ class CarritoScreen extends StatefulWidget {
   State<CarritoScreen> createState() => _CarritoScreenState();
 }
 
-// 🎬 INYECTADO: TickerProviderStateMixin para el motor de Glowings Vivos
 class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateMixin {
-  final _observacionesController = TextEditingController(); // Único input manual opcional
+  final _formKey = GlobalKey<FormState>();
 
-  // Datos de envío unificados de la cuenta activa
-  String _nombreUsuario = '';
-  String _telefonoUsuario = '';
-  String _direccionUsuario = '';
-  String _cpUsuario = '';
-  bool _zonaValida = true; // Por defecto siempre permitimos avanzar
+  final _nombreController = TextEditingController();
+  final _telefonoController = TextEditingController();
+  final _direccionController = TextEditingController();
+  final _cpController = TextEditingController(text: '1642');
+  final _observacionesController = TextEditingController();
 
+  String _cpSeleccionado = '1642';
   final _carrito = CarritoController();
 
-  // 🎬 CONTROLADORES DE ANIMACIÓN
   late AnimationController _glowController;
   late Animation<double> _glowAnimation;
 
   @override
   void initState() {
     super.initState();
-    _cargarDatosDeUsuarioAutenticado(); // 🚀 Levanta los datos reales del registro/login
+    _cargarDatosPreviosSiExisten();
 
-    // 🪐 CONFIGURACIÓN DEL GLOW VIVO (Movimiento sutil de fluidos de fondo)
     _glowController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
@@ -50,51 +47,93 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
 
   @override
   void dispose() {
+    _nombreController.dispose();
+    _telefonoController.dispose();
+    _direccionController.dispose();
+    _cpController.dispose();
     _observacionesController.dispose();
-    _glowController.dispose(); // 🚀 Limpieza de Tickers
+    _glowController.dispose();
     super.dispose();
   }
 
-  // 📂 Lee la sesión persistente buscando todas las variantes posibles de tus flujos
-  void _cargarDatosDeUsuarioAutenticado() async {
+  // 📂 Si el cliente ya compró antes o tiene datos guardados, los precargamos; si no, quedan listos para completar
+  Future<void> _cargarDatosPreviosSiExisten() async {
     try {
       final prefs = await SharedPreferences.getInstance();
 
       String nombre = prefs.getString('perfil_nombre') ??
           prefs.getString('user_name') ??
           prefs.getString('name') ??
-          prefs.getString('nombre') ?? 'CLIENTE REGISTRADO';
+          prefs.getString('nombre') ??
+          '';
 
       String telefono = prefs.getString('perfil_telefono') ??
           prefs.getString('user_phone') ??
           prefs.getString('phone') ??
           prefs.getString('telefono') ??
-          prefs.getString('celular') ?? 'SIN TELÉFONO';
+          prefs.getString('celular') ??
+          '';
 
       String direccion = prefs.getString('perfil_direccion') ??
           prefs.getString('user_address') ??
           prefs.getString('address') ??
-          prefs.getString('direccion') ?? 'DIRECCIÓN YA CARGADA';
+          prefs.getString('direccion') ??
+          '';
 
       String cp = prefs.getString('perfil_cp') ??
           prefs.getString('user_cp') ??
           prefs.getString('cp') ??
-          prefs.getString('codigo_postal') ?? '1642'; // San Isidro por defecto
+          prefs.getString('codigo_postal') ??
+          '1642';
 
+      if (nombre.toUpperCase() == 'CLIENTE REGISTRADO' || nombre.toUpperCase() == 'CLIENTE') {
+        nombre = '';
+      }
+      if (telefono.toUpperCase() == 'SIN TELÉFONO') {
+        telefono = '';
+      }
+      if (direccion.toUpperCase() == 'DIRECCIÓN YA CARGADA' ||
+          direccion.toUpperCase() == 'DIRECCIÓN NO ESPECIFICADA') {
+        direccion = '';
+      }
+
+      if (!mounted) return;
       setState(() {
-        _nombreUsuario = nombre;
-        _telefonoUsuario = telefono;
-        _direccionUsuario = direccion;
-        _cpUsuario = cp;
+        _nombreController.text = nombre;
+        _telefonoController.text = telefono;
+        _direccionController.text = direccion;
+        _cpSeleccionado = ['1642', '1643', '1641', '1640'].contains(cp.trim()) ? cp.trim() : '1642';
+        _cpController.text = cp.trim().isEmpty ? '1642' : cp.trim();
       });
     } catch (e) {
-      print("Error al recuperar sesión del usuario en el carrito: $e");
+      debugPrint("Error al recuperar datos previos en el carrito: $e");
     }
   }
 
-  // 🚀 CORRECCIÓN CLAVE: Devuelve el valor MÍNIMO de compra exigido para cada código postal
+  // 💾 Guarda los datos del formulario para que queden recordados en próximas compras
+  Future<void> _guardarDatosEnvioLocalmente({
+    required String nombre,
+    required String telefono,
+    required String direccion,
+    required String cp,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('perfil_nombre', nombre);
+      await prefs.setString('user_name', nombre);
+      await prefs.setString('perfil_telefono', telefono);
+      await prefs.setString('user_phone', telefono);
+      await prefs.setString('perfil_direccion', direccion);
+      await prefs.setString('user_address', direccion);
+      await prefs.setString('perfil_cp', cp);
+      await prefs.setString('user_cp', cp);
+    } catch (e) {
+      debugPrint("Error guardando datos de envío: $e");
+    }
+  }
+
   double _obtenerMinimoCompraZona() {
-    switch (_cpUsuario.trim()) {
+    switch (_cpController.text.trim()) {
       case '1642': // San Isidro
         return 25000.0;
       case '1643': // Beccar
@@ -103,33 +142,73 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
       case '1640': // Martínez
         return 35000.0;
       default:
-        return 25000.0; // Resguardo base
+        return 25000.0;
     }
   }
 
-  // 🚀 Despacha el pedido directo a Spring Boot y al canal de Telegram de los operarios
+  String _nombreZonaPorCP(String cp) {
+    switch (cp.trim()) {
+      case '1642':
+        return 'San Isidro (1642)';
+      case '1643':
+        return 'Beccar (1643)';
+      case '1641':
+        return 'Acassuso (1641)';
+      case '1640':
+        return 'Martínez (1640)';
+      default:
+        return 'CP ${cp.trim()}';
+    }
+  }
+
   void _confirmarYDespacharPedido() async {
+    final esValido = _formKey.currentState?.validate() ?? false;
+    if (!esValido) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Completá tu nombre, teléfono y dirección de entrega para enviar el pedido.'),
+          backgroundColor: Colors.orangeAccent,
+        ),
+      );
+      return;
+    }
+
+    final nombre = _nombreController.text.trim();
+    final telefono = _telefonoController.text.trim();
+    final direccion = _direccionController.text.trim();
+    final cp = _cpController.text.trim().isEmpty ? '1642' : _cpController.text.trim();
+
+    await _guardarDatosEnvioLocalmente(
+      nombre: nombre,
+      telefono: telefono,
+      direccion: direccion,
+      cp: cp,
+    );
+
     final proximoReparto = CalculadorRepartos.obtenerProximoReparto();
 
-    List<Map<String, dynamic>> listaItems = _carrito.items.value.map((item) => {
+    final listaItems = _carrito.items.value
+        .map((item) => <String, dynamic>{
       'codigo': item.producto.codigo,
       'nombre': item.producto.nombre,
       'precio': item.producto.precio,
       'cantidad': item.cantidad,
-    }).toList();
+    })
+        .toList();
 
-    Map<String, dynamic> pedidoPayload = {
-      'nombre': _nombreUsuario.trim(),
-      'telefono': _telefonoUsuario.trim(),
-      'direccion': _direccionUsuario.trim(),
-      'codigoPostal': _cpUsuario.trim(),
+    final pedidoPayload = <String, dynamic>{
+      'nombre': nombre,
+      'telefono': telefono,
+      'direccion': direccion,
+      'codigoPostal': cp,
       'repartoEstimado': '${proximoReparto.diaEntrega} (${proximoReparto.franjaHoraria})',
       'total': _carrito.total,
-      'observaciones': _observacionesController.text.trim().isEmpty ? 'NINGUNA' : _observacionesController.text.trim(),
+      'observaciones': _observacionesController.text.trim().isEmpty
+          ? 'NINGUNA'
+          : _observacionesController.text.trim(),
       'items': listaItems,
     };
 
-    // New dialog configuration avoiding white canvas glitch
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -149,7 +228,6 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
     if (enviado) {
       _carrito.limpiarCarrito();
 
-      // Modal estético Premium de éxito total
       showDialog(
         context: context,
         barrierDismissible: false,
@@ -161,23 +239,25 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
               borderRadius: BorderRadius.circular(22),
               side: BorderSide(color: Colors.white.withOpacity(0.08), width: 1.1),
             ),
-            title: const Row(
-              children: [
-                Text('¡Pedido Confirmado! 📦', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
-              ],
+            title: const Text(
+              '¡Pedido Confirmado! 📦',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
             ),
             content: Text(
-              'La orden se derivó al área de preparación en la forrajería.',
-              style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 14),
+              'Enviaremos tu pedido a $direccion (${_nombreZonaPorCP(cp)}) en el reparto de ${proximoReparto.diaEntrega} (${proximoReparto.franjaHoraria}).',
+              style: TextStyle(color: Colors.white.withOpacity(0.65), fontSize: 14),
             ),
             actions: [
               TextButton(
                 onPressed: () {
                   Navigator.pop(context); // Cierra modal
-                  Navigator.pop(context); // Vuelve al menú principal sin trabas
+                  Navigator.pop(context); // Vuelve al menú principal
                 },
-                child: const Text('Aceptar', style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold)),
-              )
+                child: const Text(
+                  'Aceptar',
+                  style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold),
+                ),
+              ),
             ],
           ),
         ),
@@ -185,7 +265,7 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Error crítico de red: No se pudo despachar la comanda al servidor.'),
+          content: Text('Error de red: No se pudo despachar el pedido al servidor.'),
           backgroundColor: Colors.redAccent,
         ),
       );
@@ -197,10 +277,13 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
     final proximoReparto = CalculadorRepartos.obtenerProximoReparto();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF02040A), // 🌙 Base unificada ultra oscura para evitar redibujados web
+      backgroundColor: const Color(0xFF02040A),
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: const Text("Tu Carrito", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5)),
+        title: const Text(
+          "Tu Carrito",
+          style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5),
+        ),
         backgroundColor: Colors.white.withOpacity(0.01),
         elevation: 0,
         flexibleSpace: ClipRRect(
@@ -214,7 +297,6 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
       ),
       body: Stack(
         children: [
-          // 🪐 GLOW VIVO 1: Orbe Violeta superior derecho tiñe los ítems
           Positioned(
             top: -60,
             right: -60,
@@ -235,8 +317,6 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
               ),
             ),
           ),
-
-          // 🪐 GLOW VIVO 2: Orbe Azul Eléctrico central/inferior impulsa el checkout
           Positioned(
             bottom: -40,
             left: -80,
@@ -257,18 +337,20 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
               ),
             ),
           ),
-
-          // CAPA DE CONTENIDO
           SafeArea(
             child: ValueListenableBuilder(
               valueListenable: _carrito.items,
               builder: (context, items, child) {
                 if (items.isEmpty) {
                   return Center(
-                      child: Text(
-                          "El carrito está vacío",
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: Colors.white.withOpacity(0.4))
-                      )
+                    child: Text(
+                      "El carrito está vacío",
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withOpacity(0.4),
+                      ),
+                    ),
                   );
                 }
 
@@ -283,117 +365,159 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
                     );
 
                     Widget seccionDatosConfirmacion = SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text("Datos de Entrega", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white)),
-                          const SizedBox(height: 14),
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              "Completá tus datos de envío",
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              "No necesitás crear cuenta para pedir.",
+                              style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.5)),
+                            ),
+                            const SizedBox(height: 16),
 
-                          // Resumen de la cuenta activa en Vidrio Líquido
-                          _buildTarjetaCrystal(
-                            child: Padding(
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.person_outline, size: 18, color: Color(0xFF00D2FF)),
-                                      const SizedBox(width: 8),
-                                      Text(_nombreUsuario, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      const Icon(Icons.phone_android_outlined, size: 18, color: Colors.white60),
-                                      const SizedBox(width: 8),
-                                      Text(_telefonoUsuario, style: TextStyle(fontWeight: FontWeight.w500, fontSize: 14, color: Colors.white.withOpacity(0.45))),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const Icon(Icons.location_on_outlined, size: 18, color: Colors.white60),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          "$_direccionUsuario (CP $_cpUsuario)",
-                                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Colors.white.withOpacity(0.65)),
-                                        ),
+                            _buildInputCrystal(
+                              controller: _nombreController,
+                              label: "Nombre y apellido *",
+                              prefixIcon: Icons.person_outline,
+                              validator: (val) =>
+                              (val == null || val.trim().isEmpty) ? 'Ingresá tu nombre' : null,
+                            ),
+                            const SizedBox(height: 12),
+
+                            _buildInputCrystal(
+                              controller: _telefonoController,
+                              label: "Teléfono / WhatsApp *",
+                              prefixIcon: Icons.phone_android_outlined,
+                              keyboardType: TextInputType.phone,
+                              validator: (val) => (val == null || val.trim().length < 6)
+                                  ? 'Ingresá un teléfono de contacto'
+                                  : null,
+                            ),
+                            const SizedBox(height: 12),
+
+                            _buildInputCrystal(
+                              controller: _direccionController,
+                              label: "Calle y altura (ej. Av. Santa Fe 1234, piso/depto) *",
+                              prefixIcon: Icons.location_on_outlined,
+                              validator: (val) =>
+                              (val == null || val.trim().length < 4) ? 'Ingresá la dirección' : null,
+                            ),
+                            const SizedBox(height: 12),
+
+                            DropdownButtonFormField<String>(
+                              value: _cpSeleccionado,
+                              dropdownColor: const Color(0xFF0D1224),
+                              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+                              decoration: InputDecoration(
+                                labelText: "Localidad / Código Postal",
+                                labelStyle: TextStyle(color: Colors.white.withOpacity(0.45), fontSize: 14),
+                                prefixIcon: const Icon(Icons.map_outlined, color: Color(0xFF00D2FF), size: 20),
+                                filled: true,
+                                fillColor: const Color(0xFF040712).withOpacity(0.25),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: BorderSide(color: Colors.white.withOpacity(0.08), width: 1.2),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  borderSide: const BorderSide(color: Color(0xFF2F80ED), width: 1.8),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                              ),
+                              items: const [
+                                DropdownMenuItem(value: '1642', child: Text('San Isidro (CP 1642) — Mín. \$25.000')),
+                                DropdownMenuItem(value: '1643', child: Text('Beccar (CP 1643) — Mín. \$30.000')),
+                                DropdownMenuItem(value: '1641', child: Text('Acassuso (CP 1641) — Mín. \$35.000')),
+                                DropdownMenuItem(value: '1640', child: Text('Martínez (CP 1640) — Mín. \$35.000')),
+                              ],
+                              onChanged: (nuevoCp) {
+                                if (nuevoCp != null) {
+                                  setState(() {
+                                    _cpSeleccionado = nuevoCp;
+                                    _cpController.text = nuevoCp;
+                                  });
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 12),
+
+                            _buildInputCrystal(
+                              controller: _observacionesController,
+                              label: "Instrucciones para el repartidor (Opcional)",
+                              prefixIcon: Icons.notes_outlined,
+                              maxLines: 2,
+                            ),
+                            const SizedBox(height: 16),
+
+                            _buildTarjetaCrystal(
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.local_shipping_outlined, color: Color(0xFF00D2FF), size: 22),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        "Llega en el reparto de: ${proximoReparto.diaEntrega} (${proximoReparto.franjaHoraria})",
+                                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
                                       ),
-                                    ],
-                                  ),
-                                ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 18),
+                            const SizedBox(height: 22),
 
-                          _buildInputCrystal(controller: _observacionesController, label: "Instrucciones para el repartidor (Opcional)", maxLines: 2),
-                          const SizedBox(height: 18),
+                            Builder(
+                              builder: (context) {
+                                final minimoRequerido = _obtenerMinimoCompraZona();
+                                final alcanzaElMinimo = _carrito.total >= minimoRequerido;
+                                final faltaParaElMinimo = minimoRequerido - _carrito.total;
 
-                          // Próximo Reparto Cristalizado
-                          _buildTarjetaCrystal(
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.local_shipping_outlined, color: Color(0xFF00D2FF), size: 22),
-                                  const SizedBox(width: 12),
-                                  Expanded(
+                                return SizedBox(
+                                  width: double.infinity,
+                                  height: 56,
+                                  child: ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: alcanzaElMinimo
+                                          ? const Color(0xFF2F80ED)
+                                          : Colors.white.withOpacity(0.04),
+                                      disabledBackgroundColor: Colors.white.withOpacity(0.02),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        side: alcanzaElMinimo
+                                            ? BorderSide.none
+                                            : BorderSide(color: Colors.white.withOpacity(0.05)),
+                                      ),
+                                      elevation: alcanzaElMinimo ? 4 : 0,
+                                      shadowColor: const Color(0xFF2F80ED).withOpacity(0.25),
+                                    ),
+                                    onPressed: alcanzaElMinimo ? _confirmarYDespacharPedido : null,
                                     child: Text(
-                                      "Llega en el reparto de: ${proximoReparto.diaEntrega} (${proximoReparto.franjaHoraria})",
-                                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 24),
-
-                          // Validamos en vivo con botón premium azul Zentra
-                          Builder(
-                            builder: (context) {
-                              final minimoRequerido = _obtenerMinimoCompraZona();
-                              final alcanzaElMinimo = _carrito.total >= minimoRequerido;
-                              final faltaParaElMinimo = minimoRequerido - _carrito.total;
-
-                              return SizedBox(
-                                width: double.infinity,
-                                height: 56,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: alcanzaElMinimo ? const Color(0xFF2F80ED) : Colors.white.withOpacity(0.04),
-                                    disabledBackgroundColor: Colors.white.withOpacity(0.02),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16),
-                                      side: alcanzaElMinimo ? BorderSide.none : BorderSide(color: Colors.white.withOpacity(0.05)),
-                                    ),
-                                    elevation: alcanzaElMinimo ? 4 : 0,
-                                    shadowColor: const Color(0xFF2F80ED).withOpacity(0.25),
-                                  ),
-                                  onPressed: alcanzaElMinimo ? _confirmarYDespacharPedido : null,
-                                  child: Text(
-                                    alcanzaElMinimo
-                                        ? "Confirmar y Enviar Pedido (\$${_carrito.total.toStringAsFixed(0)})"
-                                        : "Mínimo de compra: \$${minimoRequerido.toStringAsFixed(0)} (Faltan \$${faltaParaElMinimo.toStringAsFixed(0)})",
-                                    style: TextStyle(
+                                      alcanzaElMinimo
+                                          ? "Confirmar y Enviar Pedido (\$${_carrito.total.toStringAsFixed(0)})"
+                                          : "Mínimo de compra: \$${minimoRequerido.toStringAsFixed(0)} (Faltan \$${faltaParaElMinimo.toStringAsFixed(0)})",
+                                      style: TextStyle(
                                         color: alcanzaElMinimo ? Colors.white : Colors.white.withOpacity(0.25),
                                         fontSize: 14,
                                         fontWeight: FontWeight.bold,
-                                        letterSpacing: 0.5
+                                        letterSpacing: 0.5,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 30),
-                        ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 30),
+                          ],
+                        ),
                       ),
                     );
 
@@ -423,7 +547,6 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
     );
   }
 
-  // 🔥 EL FIX MAESTRO PARA EL CELULAR: Reemplaza la base blanca traslúcida por un tinte oscuro real con BackdropFilter estable
   Widget _buildTarjetaCrystal({required Widget child, double radio = 20}) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radio),
@@ -431,7 +554,7 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
         filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF040712).withOpacity(0.35), // Fuerza la transparencia web en smartphones
+            color: const Color(0xFF040712).withOpacity(0.35),
             borderRadius: BorderRadius.circular(radio),
             border: Border.all(color: Colors.white.withOpacity(0.05), width: 1.0),
           ),
@@ -449,11 +572,10 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
         final url = Uri.parse('https://forrajeria-anton-backend.onrender.com/api/productos/$cod/foto');
         final response = await http.get(url);
         if (response.statusCode == 200 && response.body.isNotEmpty) {
-          String textoLimpio = response.body.replaceAll('"', '').trim();
-          return textoLimpio;
+          return response.body.replaceAll('"', '').trim();
         }
       } catch (e) {
-        print("Error al recuperar miniatura en carrito: $e");
+        debugPrint("Error al recuperar miniatura en carrito: $e");
       }
       return null;
     }
@@ -493,10 +615,18 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
                           return Image.memory(
                             base64Decode(snapshot.data!),
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) => Icon(Icons.broken_image_rounded, size: 22, color: Colors.white.withOpacity(0.3)),
+                            errorBuilder: (context, error, stackTrace) => Icon(
+                              Icons.broken_image_rounded,
+                              size: 22,
+                              color: Colors.white.withOpacity(0.3),
+                            ),
                           );
                         } catch (e) {
-                          return Icon(Icons.broken_image_rounded, size: 22, color: Colors.white.withOpacity(0.3));
+                          return Icon(
+                            Icons.broken_image_rounded,
+                            size: 22,
+                            color: Colors.white.withOpacity(0.3),
+                          );
                         }
                       }
                       return Icon(Icons.pets_rounded, size: 22, color: Colors.white.withOpacity(0.4));
@@ -505,7 +635,6 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
                 ),
               ),
               const SizedBox(width: 14),
-
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -514,35 +643,49 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
                       item.producto.nombre,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white, fontSize: 13, letterSpacing: 0.3),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                        fontSize: 13,
+                        letterSpacing: 0.3,
+                      ),
                     ),
                     const SizedBox(height: 4),
-                    Text("\$${item.producto.precio.toStringAsFixed(0)} c/u", style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 12, fontWeight: FontWeight.w500)),
+                    Text(
+                      "\$${item.producto.precio.toStringAsFixed(0)} c/u",
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.4),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-
               Row(
                 children: [
                   IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      icon: Icon(Icons.remove_circle_outline, color: Colors.white.withOpacity(0.35), size: 22),
-                      onPressed: () => _carrito.removerProducto(item.producto)
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: Icon(Icons.remove_circle_outline, color: Colors.white.withOpacity(0.35), size: 22),
+                    onPressed: () => _carrito.removerProducto(item.producto),
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10.0),
-                    child: Text("${item.cantidad}", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white)),
+                    child: Text(
+                      "${item.cantidad}",
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
                   ),
                   IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      icon: const Icon(Icons.add_circle_outline, color: Color(0xFF00D2FF), size: 22),
-                      onPressed: () => _carrito.agregarProducto(item.producto)
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    icon: const Icon(Icons.add_circle_outline, color: Color(0xFF00D2FF), size: 22),
+                    onPressed: () => _carrito.agregarProducto(item.producto),
                   ),
                 ],
-              )
+              ),
             ],
           ),
         ),
@@ -550,23 +693,42 @@ class _CarritoScreenState extends State<CarritoScreen> with TickerProviderStateM
     );
   }
 
-  Widget _buildInputCrystal({required TextEditingController controller, required String label, int maxLines = 1}) {
+  Widget _buildInputCrystal({
+    required TextEditingController controller,
+    required String label,
+    IconData? prefixIcon,
+    TextInputType? keyboardType,
+    String? Function(String?)? validator,
+    int maxLines = 1,
+  }) {
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
+      keyboardType: keyboardType,
+      validator: validator,
+      onChanged: (_) => setState(() {}),
       style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: Colors.white.withOpacity(0.35), fontSize: 14, fontWeight: FontWeight.w500),
+        labelStyle: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 14, fontWeight: FontWeight.w500),
+        prefixIcon: prefixIcon != null ? Icon(prefixIcon, color: const Color(0xFF00D2FF), size: 20) : null,
         filled: true,
-        fillColor: const Color(0xFF040712).withOpacity(0.2), // Tinte oscuro para estabilizar inputs en web mobile
+        fillColor: const Color(0xFF040712).withOpacity(0.25),
         enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide(color: Colors.white.withOpacity(0.06), width: 1.2)
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: Colors.white.withOpacity(0.08), width: 1.2),
         ),
         focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: Color(0xFF2F80ED), width: 1.8)
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Color(0xFF2F80ED), width: 1.8),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Colors.orangeAccent, width: 1.4),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: Colors.orangeAccent, width: 1.8),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
       ),

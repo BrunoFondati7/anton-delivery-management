@@ -9,11 +9,6 @@ class PedidosScreen extends StatefulWidget {
   const PedidosScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const _PedidosScreenContent();
-  }
-
-  @override
   State<PedidosScreen> createState() => _PedidosScreenState();
 }
 
@@ -21,7 +16,7 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
   final TextEditingController _searchController = TextEditingController();
   String _filtroBusqueda = "";
   List<dynamic> _pedidosCompletos = [];
-  late Future<List<dynamic>> _futurePedidos;
+  late Future<dynamic> _futurePedidos;
 
   // 🎬 CONTROLADORES DE ANIMACIÓN
   late AnimationController _glowController;
@@ -133,7 +128,8 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                             child: Image.asset(
                               'assets/logo_anton.png',
                               fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => Icon(Icons.pets, color: Colors.white.withOpacity(0.4)),
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Icon(Icons.pets, color: Colors.white.withOpacity(0.4)),
                             ),
                           ),
                         ),
@@ -186,18 +182,23 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                   child: RefreshIndicator(
                     color: const Color(0xFF2F80ED),
                     onRefresh: _refrescarHistorial,
-                    child: FutureBuilder<List<dynamic>>(
+                    child: FutureBuilder<dynamic>(
                       future: _futurePedidos,
                       builder: (context, snapshot) {
                         if (snapshot.connectionState == ConnectionState.waiting) {
-                          return const Center(child: CircularProgressIndicator(color: Color(0xFF2F80ED)));
+                          return const Center(
+                            child: CircularProgressIndicator(color: Color(0xFF2F80ED)),
+                          );
                         }
 
-                        if (!snapshot.hasData || snapshot.data!.isEmpty) {
+                        final List<dynamic> datosHistorial =
+                        (snapshot.data is List) ? (snapshot.data as List<dynamic>) : <dynamic>[];
+
+                        if (datosHistorial.isEmpty) {
                           return _buildEstadoVacio();
                         }
 
-                        _pedidosCompletos = snapshot.data!;
+                        _pedidosCompletos = datosHistorial;
 
                         List<dynamic> pedidosFiltrados = _pedidosCompletos.where((pedido) {
                           String direccion = (pedido['direccion'] ?? '').toString().toLowerCase();
@@ -213,7 +214,11 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                               Center(
                                 child: Text(
                                   "No se encontraron coincidencias.",
-                                  style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15, fontWeight: FontWeight.w500),
+                                  style: TextStyle(
+                                    color: Colors.white.withOpacity(0.4),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],
@@ -276,7 +281,8 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
 
     int cantProductos = 0;
     if (pedido['items'] != null) {
-      cantProductos = (pedido['items'] as List).fold(0, (sum, item) => sum + _parseInt(item['cantidad'].toString()));
+      cantProductos = (pedido['items'] as List)
+          .fold(0, (sum, item) => sum + _parseInt(item['cantidad'].toString()));
     }
 
     return Container(
@@ -300,7 +306,11 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                   ),
                   Text(
                     fechaFormateada,
-                    style: TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.4), fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Colors.white.withOpacity(0.4),
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -310,11 +320,20 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                 children: [
                   Text(
                     "$cantProductos ${cantProductos == 1 ? 'producto' : 'productos'}",
-                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.45), fontWeight: FontWeight.w500),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withOpacity(0.45),
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                   Text(
                     '\$${total.toStringAsFixed(0)}',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: 0.5,
+                    ),
                   ),
                 ],
               ),
@@ -334,7 +353,14 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         ),
                         onPressed: () => _mostrarDetallePedidoModal(context, pedido),
-                        child: Text("Ver detalle", style: TextStyle(color: Colors.white.withOpacity(0.65), fontWeight: FontWeight.bold, fontSize: 14)),
+                        child: Text(
+                          "Ver detalle",
+                          style: TextStyle(
+                            color: Colors.white.withOpacity(0.65),
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -349,19 +375,29 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                           elevation: 0,
                           shadowColor: const Color(0xFF2F80ED).withOpacity(0.25),
                         ),
-                        onPressed: estaCargando ? null : () => _clonarPedidoAlCarritoInteligente(pedido, idPedido),
+                        onPressed: estaCargando
+                            ? null
+                            : () => _clonarPedidoAlCarritoInteligente(pedido, idPedido),
                         child: estaCargando
                             ? const SizedBox(
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.2),
                         )
-                            : const Text("Repetir compra", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 0.3)),
+                            : const Text(
+                          "Repetir compra",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ],
-              )
+              ),
             ],
           ),
         ),
@@ -382,7 +418,11 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
               const SizedBox(height: 16),
               Text(
                 "Aún no tienes compras registradas",
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: Colors.white.withOpacity(0.4)),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w500,
+                  color: Colors.white.withOpacity(0.4),
+                ),
               ),
             ],
           ),
@@ -407,7 +447,8 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
       List<dynamic> catalogoVigenteJson = await ApiService.buscarProductos("");
 
       for (var itemHist in itemsHistoricos) {
-        String codigoHist = (itemHist['producto_codigo'] ?? itemHist['codigo'] ?? '').toString().trim();
+        String codigoHist =
+        (itemHist['producto_codigo'] ?? itemHist['codigo'] ?? '').toString().trim();
         int cantidadHist = _parseInt(itemHist['cantidad'].toString());
 
         var productoActualJson = catalogoVigenteJson.firstWhere(
@@ -415,10 +456,15 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
           orElse: () => null,
         );
 
-        // Si el producto existe en el catálogo actual, lo crea con precio actualizado
-        String nombre = productoActualJson != null ? (productoActualJson['nombre'] ?? 'Producto') : (itemHist['producto_nombre'] ?? 'Producto');
-        double precio = productoActualJson != null ? (productoActualJson['precio'] ?? 0.0).toDouble() : (itemHist['precio_unitario'] ?? 0.0).toDouble();
-        String familia = productoActualJson != null ? (productoActualJson['familia'] ?? 'VARIOS') : 'VARIOS';
+        String nombre = productoActualJson != null
+            ? (productoActualJson['nombre'] ?? 'Producto')
+            : (itemHist['producto_nombre'] ?? 'Producto');
+        double precio = productoActualJson != null
+            ? (productoActualJson['precio'] ?? 0.0).toDouble()
+            : (itemHist['precio_unitario'] ?? 0.0).toDouble();
+        String familia = productoActualJson != null
+            ? (productoActualJson['familia'] ?? 'VARIOS')
+            : 'VARIOS';
 
         Producto productoActualizado = Producto(
           codigo: codigoHist,
@@ -427,7 +473,6 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
           familia: familia,
         );
 
-        // 🚀 Agrega en lote
         for (int i = 0; i < cantidadHist; i++) {
           carrito.agregarProducto(productoActualizado);
         }
@@ -443,7 +488,7 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
         ),
       );
     } catch (e) {
-      print("Error al sincronizar precios: $e");
+      debugPrint("Error al sincronizar precios: $e");
     } finally {
       if (mounted) {
         setState(() {
@@ -461,7 +506,8 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
       backgroundColor: Colors.transparent,
       builder: (context) {
         return ClipRRect(
-          borderRadius: const BorderRadius.only(topLeft: Radius.circular(28), topRight: Radius.circular(28)),
+          borderRadius:
+          const BorderRadius.only(topLeft: Radius.circular(28), topRight: Radius.circular(28)),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
@@ -481,7 +527,15 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text("Detalle de la compra", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.3)),
+                  const Text(
+                    "Detalle de la compra",
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   Flexible(
                     child: ListView.builder(
@@ -489,7 +543,8 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                       itemCount: items.length,
                       itemBuilder: (context, idx) {
                         final item = items[idx];
-                        double precioItem = (item['precio_unitario'] ?? item['precio'] ?? 0.0).toDouble();
+                        double precioItem =
+                        (item['precio_unitario'] ?? item['precio'] ?? 0.0).toDouble();
                         int cantItem = _parseInt(item['cantidad'].toString());
                         String nombreItem = item['producto_nombre'] ?? item['nombre'] ?? 'Producto';
 
@@ -501,11 +556,17 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                               Expanded(
                                 child: Text(
                                   "${cantItem}x $nombreItem",
-                                  style: const TextStyle(fontWeight: FontWeight.w500, color: Colors.white70),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.white70,
+                                  ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              Text("\$${(precioItem * cantItem).toStringAsFixed(0)}", style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                              Text(
+                                "\$${(precioItem * cantItem).toStringAsFixed(0)}",
+                                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
+                              ),
                             ],
                           ),
                         );
@@ -519,8 +580,22 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Total abonado:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white.withOpacity(0.65))),
-                      Text("\$${(pedido['total'] ?? 0.0).toStringAsFixed(0)}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
+                      Text(
+                        "Total abonado:",
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.white.withOpacity(0.65),
+                        ),
+                      ),
+                      Text(
+                        "\$${(pedido['total'] ?? 0.0).toStringAsFixed(0)}",
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -534,13 +609,4 @@ class _PedidosScreenState extends State<PedidosScreen> with TickerProviderStateM
   }
 
   int _parseInt(String value) => int.tryParse(value) ?? 1;
-}
-
-class _PedidosScreenContent extends StatelessWidget {
-  const _PedidosScreenContent();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SizedBox.shrink();
-  }
 }

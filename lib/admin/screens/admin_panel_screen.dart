@@ -1,9 +1,10 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../shared/controllers/productos_controller.dart';
 
 class AdminPanelScreen extends StatefulWidget {
@@ -19,6 +20,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
 
   String _nombreArchivoSeleccionado = "Ningún archivo seleccionado";
   Uint8List? _archivoBytes;
+  bool _subiendoDbf = false;
 
   String _nombreZipSeleccionado = "Ningún paquete de fotos seleccionado";
   Uint8List? _zipBytes;
@@ -28,7 +30,9 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
   List<dynamic> _productosFiltrados = [];
   bool _cargando = true;
 
-  // 🎬 CONTROLADORES DE ANIMACIÓN PARA FONDOS DINÁMICOS
+  // Caché de futuros por código para no disparar peticiones duplicadas al scrollear
+  final Map<String, Future<String?>> _futurosFotos = {};
+
   late AnimationController _glowController;
   late Animation<double> _glowAnimation;
 
@@ -37,7 +41,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     super.initState();
     _cargarDatosIniciales();
 
-    // 🪐 CONFIGURACIÓN DEL GLOW VIVO (Movimiento continuo relajante anti-fatiga)
     _glowController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
@@ -57,6 +60,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
 
   Future<void> _cargarDatosIniciales() async {
     await productosCtrl.inicializar();
+    if (!mounted) return;
     setState(() {
       _maestroProductos = List.from(productosCtrl.listaProductos.value);
       _productosFiltrados = List.from(productosCtrl.listaProductos.value);
@@ -66,6 +70,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
 
   Future<void> _recargarCatalogoAdmin() async {
     await productosCtrl.inicializar();
+    _futurosFotos.clear();
+    if (!mounted) return;
     setState(() {
       _maestroProductos = List.from(productosCtrl.listaProductos.value);
       _filtrarProductosLocal(_buscadorController.text);
@@ -92,14 +98,32 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     });
   }
 
-  void _seleccionarArchivoDBF() async {
-    FilePickerResult? result = await FilePicker.pickFiles(
+  Future<String?> _futureFotoProducto(String codigoLimpio) {
+    return _futurosFotos.putIfAbsent(codigoLimpio, () async {
+      try {
+        final url = Uri.parse(
+          'https://forrajeria-anton-backend.onrender.com/api/productos/$codigoLimpio/foto',
+        );
+        final res = await http.get(url);
+        if (res.statusCode == 200 && res.body.isNotEmpty) {
+          final limpio = res.body.replaceAll('"', '').trim();
+          return limpio.isNotEmpty ? limpio : null;
+        }
+      } catch (e) {
+        debugPrint("Error levantando foto en admin: $e");
+      }
+      return null;
+    });
+  }
+
+  Future<void> _seleccionarArchivoDBF() async {
+    final FilePickerResult? result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['dbf'],
       withData: true,
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _nombreArchivoSeleccionado = result.files.single.name;
         _archivoBytes = result.files.single.bytes;
@@ -107,14 +131,47 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     }
   }
 
-  void _seleccionarArchivoZIP() async {
-    FilePickerResult? result = await FilePicker.pickFiles(
+  Future<void> _subirArchivoDbfAlServidor() async {
+    if (_archivoBytes == null) return;
+
+    setState(() => _subiendoDbf = true);
+    try {
+      await productosCtrl.procesarArchivoDbf(_archivoBytes!, _nombreArchivoSeleccionado);
+      await _recargarCatalogoAdmin();
+      if (!mounted) return;
+      setState(() {
+        _archivoBytes = null;
+        _nombreArchivoSeleccionado = "Ningún archivo seleccionado";
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('¡Catálogo .DBF procesado y actualizado con éxito!'),
+          backgroundColor: Color(0xff008f7a),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al procesar el archivo .DBF: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _subiendoDbf = false);
+      }
+    }
+  }
+
+  Future<void> _seleccionarArchivoZIP() async {
+    final FilePickerResult? result = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['zip'],
       withData: true,
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       setState(() {
         _nombreZipSeleccionado = result.files.single.name;
         _zipBytes = result.files.single.bytes;
@@ -126,18 +183,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     if (_zipBytes == null) return;
 
     setState(() => _subiendoZip = true);
-    final url = Uri.parse('https://forrajeria-anton-backend.onrender.com/api/productos/importar-fotos-zip');
+    final url = Uri.parse(
+      'https://forrajeria-anton-backend.onrender.com/api/productos/importar-fotos-zip',
+    );
 
     try {
-      var request = http.MultipartRequest('POST', url);
-      var multipartFile = http.MultipartFile.fromBytes(
+      final request = http.MultipartRequest('POST', url);
+      final multipartFile = http.MultipartFile.fromBytes(
         'file',
         _zipBytes!,
         filename: _nombreZipSeleccionado,
       );
 
       request.files.add(multipartFile);
-      var response = await request.send();
+      final response = await request.send();
 
       if (response.statusCode == 200) {
         await _recargarCatalogoAdmin();
@@ -158,16 +217,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al subir el lote de fotos: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text('Error al subir el lote de fotos: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     } finally {
-      setState(() => _subiendoZip = false);
+      if (mounted) {
+        setState(() => _subiendoZip = false);
+      }
     }
   }
 
   Future<void> _subirFotoUnitariaAdmin(String codigoProducto) async {
     try {
-      FilePickerResult? result = await FilePicker.pickFiles(
+      final FilePickerResult? result = await FilePicker.pickFiles(
         type: FileType.image,
         withData: true,
       );
@@ -183,9 +247,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
           const SnackBar(content: Text('Actualizando foto del artículo... ⏳')),
         );
 
-        final url = Uri.parse('https://forrajeria-anton-backend.onrender.com/api/productos/${codigoProducto.trim()}/vincular-foto');
+        final url = Uri.parse(
+          'https://forrajeria-anton-backend.onrender.com/api/productos/${codigoProducto.trim()}/vincular-foto',
+        );
 
-        var request = http.MultipartRequest('POST', url);
+        final request = http.MultipartRequest('POST', url);
         request.files.add(
           http.MultipartFile.fromBytes(
             'foto',
@@ -194,8 +260,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
           ),
         );
 
-        var streamedResponse = await request.send();
-        var response = await http.Response.fromStream(streamedResponse);
+        final streamedResponse = await request.send();
+        final response = await http.Response.fromStream(streamedResponse);
 
         if (response.statusCode == 200) {
           imageCache.clear();
@@ -204,7 +270,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
           await _recargarCatalogoAdmin();
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('📸 ¡Imagen vinculada correctamente de forma unitaria!'), backgroundColor: Color(0xff008f7a)),
+            const SnackBar(
+              content: Text('📸 ¡Imagen vinculada correctamente de forma unitaria!'),
+              backgroundColor: Color(0xff008f7a),
+            ),
           );
         } else {
           throw Exception("Falla en Servidor: ${response.statusCode} - ${response.body}");
@@ -213,28 +282,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al vincular foto individual: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text('Error al vincular foto individual: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     }
+  }
+
+  Future<void> _volverAlCatalogo() async {
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, '/catalogo');
+  }
+
+  Future<void> _cerrarSesionAdmin() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('email');
+    await prefs.remove('user_email');
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(context, '/auth');
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF02040A), // Base ultra oscura pura para maximizar contraste
+      backgroundColor: const Color(0xFF02040A),
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        // 🚀 REPARADO: Botón con opacidad nativa limpia (sin whiteEF roto)
         leading: IconButton(
-          icon: Icon(Icons.logout_rounded, color: Colors.white.withOpacity(0.7), size: 22),
-          tooltip: "Cerrar Sesión",
-          onPressed: () {
-            Navigator.pushReplacementNamed(context, '/auth');
-          },
+          icon: Icon(Icons.storefront_rounded, color: Colors.white.withOpacity(0.8), size: 22),
+          tooltip: "Volver al menú de compra",
+          onPressed: _volverAlCatalogo,
         ),
         title: const Text(
-            "Panel de Control Interno",
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, letterSpacing: 0.5, fontSize: 18)
+          "Panel de Control Interno",
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
+            fontSize: 18,
+          ),
         ),
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -252,7 +339,12 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
             onPressed: _recargarCatalogoAdmin,
             tooltip: "Refrescar datos del servidor",
           ),
-          const SizedBox(width: 10),
+          IconButton(
+            icon: Icon(Icons.logout_rounded, color: Colors.white.withOpacity(0.7), size: 22),
+            tooltip: "Cerrar Sesión de Admin",
+            onPressed: _cerrarSesionAdmin,
+          ),
+          const SizedBox(width: 6),
         ],
       ),
       body: Stack(
@@ -270,7 +362,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFF00D2FF).withOpacity(0.24), // Brillo cian orgánico expansivo
+                      const Color(0xFF00D2FF).withOpacity(0.24),
                       const Color(0xFF00D2FF).withOpacity(0.0),
                     ],
                   ),
@@ -292,7 +384,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFF2F80ED).withOpacity(0.25), // El núcleo azul unificado de la marca
+                      const Color(0xFF2F80ED).withOpacity(0.25),
                       const Color(0xFF2F80ED).withOpacity(0.0),
                     ],
                   ),
@@ -323,13 +415,13 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
             ),
           ),
 
-          // CAPA DE CONTENIDO FLOTANTE TRASLÚCIDO (Glassmorphism de Refracción Total)
+          // CAPA DE CONTENIDO FLOTANTE TRASLÚCIDO
           SafeArea(
             child: _cargando
                 ? const Center(child: CircularProgressIndicator(color: Color(0xFF2F80ED)))
                 : Column(
               children: [
-                // 📂 CONTENEDOR MAESTRO DE IMPORTACIONES (Liquid Glass Completo)
+                // 📂 CONTENEDOR MAESTRO DE IMPORTACIONES
                 Padding(
                   padding: const EdgeInsets.all(16.0),
                   child: _buildTarjetaCrystal(
@@ -341,28 +433,61 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                           // FILA DE IMPORTACIÓN DBF
                           Row(
                             children: [
-                              const Icon(Icons.analytics_outlined, size: 28, color: Color(0xFF00D2FF)),
+                              const Icon(
+                                Icons.analytics_outlined,
+                                size: 28,
+                                color: Color(0xFF00D2FF),
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text("Catálogo Local (.DBF)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white, letterSpacing: 0.3)),
+                                    const Text(
+                                      "Catálogo Local (.DBF)",
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: Colors.white,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
                                     const SizedBox(height: 2),
-                                    Text(_nombreArchivoSeleccionado, style: TextStyle(fontSize: 12, color: _archivoBytes != null ? const Color(0xFF00D2FF) : Colors.white.withOpacity(0.4), fontWeight: _archivoBytes != null ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    Text(
+                                      _nombreArchivoSeleccionado,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _archivoBytes != null
+                                            ? const Color(0xFF00D2FF)
+                                            : Colors.white.withOpacity(0.4),
+                                        fontWeight: _archivoBytes != null
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ],
                                 ),
                               ),
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.white.withOpacity(0.05),
-                                    foregroundColor: Colors.white,
-                                    side: BorderSide(color: Colors.white.withOpacity(0.1)),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                                  backgroundColor: Colors.white.withOpacity(0.05),
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(color: Colors.white.withOpacity(0.1)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
                                 ),
                                 onPressed: _seleccionarArchivoDBF,
-                                child: const Text("Buscar .dbf", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                child: const Text(
+                                  "Buscar .dbf",
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
                               ),
                             ],
                           ),
@@ -373,51 +498,105 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                                 width: double.infinity,
                                 height: 40,
                                 child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF2F80ED), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 4, shadowColor: const Color(0xFF2F80ED).withOpacity(0.3)),
-                                  onPressed: () async {
-                                    await productosCtrl.procesarArchivoDbf(_archivoBytes!, _nombreArchivoSeleccionado);
-                                    await _recargarCatalogoAdmin();
-                                    setState(() {
-                                      _archivoBytes = null;
-                                      _nombreArchivoSeleccionado = "Ningún archivo seleccionado";
-                                    });
-                                  },
-                                  icon: const Icon(Icons.cloud_upload, size: 18),
-                                  label: const Text("Subir y Procesar Catálogo", style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.3)),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF2F80ED),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    elevation: 4,
+                                    shadowColor: const Color(0xFF2F80ED).withOpacity(0.3),
+                                  ),
+                                  onPressed: _subiendoDbf ? null : _subirArchivoDbfAlServidor,
+                                  icon: _subiendoDbf
+                                      ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 1.5,
+                                    ),
+                                  )
+                                      : const Icon(Icons.cloud_upload, size: 18),
+                                  label: Text(
+                                    _subiendoDbf
+                                        ? "Procesando catálogo..."
+                                        : "Subir y Procesar Catálogo",
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
 
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 12.0),
-                            child: Divider(color: Colors.white.withOpacity(0.06), height: 1),
+                            child: Divider(
+                              color: Colors.white.withOpacity(0.06),
+                              height: 1,
+                            ),
                           ),
 
                           // FILA DE IMPORTACIÓN ZIP
                           Row(
                             children: [
-                              const Icon(Icons.photo_library_outlined, size: 28, color: Color(0xFF7C3AED)),
+                              const Icon(
+                                Icons.photo_library_outlined,
+                                size: 28,
+                                color: Color(0xFF7C3AED),
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Text("Paquete de Imágenes (.ZIP)", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.white, letterSpacing: 0.3)),
+                                    const Text(
+                                      "Paquete de Imágenes (.ZIP)",
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: Colors.white,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
                                     const SizedBox(height: 2),
-                                    Text(_nombreZipSeleccionado, style: TextStyle(fontSize: 12, color: _zipBytes != null ? const Color(0xFF7C3AED) : Colors.white.withOpacity(0.4), fontWeight: _zipBytes != null ? FontWeight.bold : FontWeight.normal), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    Text(
+                                      _nombreZipSeleccionado,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _zipBytes != null
+                                            ? const Color(0xFF7C3AED)
+                                            : Colors.white.withOpacity(0.4),
+                                        fontWeight: _zipBytes != null
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ],
                                 ),
                               ),
                               ElevatedButton(
                                 style: ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.white.withOpacity(0.05),
-                                    foregroundColor: Colors.white,
-                                    side: BorderSide(color: Colors.white.withOpacity(0.1)),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+                                  backgroundColor: Colors.white.withOpacity(0.05),
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(color: Colors.white.withOpacity(0.1)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
                                 ),
                                 onPressed: _seleccionarArchivoZIP,
-                                child: const Text("Buscar .zip", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                child: const Text(
+                                  "Buscar .zip",
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
                               ),
                             ],
                           ),
@@ -428,12 +607,38 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                                 width: double.infinity,
                                 height: 40,
                                 child: ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF7C3AED), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 4, shadowColor: const Color(0xFF7C3AED).withOpacity(0.3)),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF7C3AED),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    elevation: 4,
+                                    shadowColor: const Color(0xFF7C3AED).withOpacity(0.3),
+                                  ),
                                   onPressed: _subiendoZip ? null : _subirZipFotosToServer,
                                   icon: _subiendoZip
-                                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 1.5))
-                                      : const Icon(Icons.drive_folder_upload_rounded, size: 18),
-                                  label: Text(_subiendoZip ? "Inyectando Multimedia..." : "Vincular Fotos Masivamente", style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.3)),
+                                      ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 1.5,
+                                    ),
+                                  )
+                                      : const Icon(
+                                    Icons.drive_folder_upload_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    _subiendoZip
+                                        ? "Inyectando Multimedia..."
+                                        : "Vincular Fotos Masivamente",
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -453,14 +658,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                       child: TextField(
                         controller: _buscadorController,
                         onChanged: (value) => _filtrarProductosLocal(value),
-                        style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
                         decoration: InputDecoration(
                           hintText: "Buscar producto por nombre o código...",
                           hintStyle: TextStyle(color: Colors.white.withOpacity(0.35)),
-                          prefixIcon: Icon(Icons.search, color: Colors.white.withOpacity(0.5), size: 20),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            color: Colors.white.withOpacity(0.5),
+                            size: 20,
+                          ),
                           suffixIcon: _buscadorController.text.isNotEmpty
                               ? IconButton(
-                            icon: const Icon(Icons.clear, color: Colors.white70, size: 18),
+                            icon: const Icon(
+                              Icons.clear,
+                              color: Colors.white70,
+                              size: 18,
+                            ),
                             onPressed: () {
                               _buscadorController.clear();
                               _filtrarProductosLocal("");
@@ -479,79 +696,123 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                 // GRID/LISTADO COMPLETO CRISTALIZADO DE ALTO CONTRASTE
                 Expanded(
                   child: _productosFiltrados.isEmpty
-                      ? Center(child: Text("No se encontraron productos.", style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 14)))
+                      ? Center(
+                    child: Text(
+                      "No se encontraron productos.",
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.4),
+                        fontSize: 14,
+                      ),
+                    ),
+                  )
                       : ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                     itemCount: _productosFiltrados.length,
                     itemBuilder: (context, index) {
                       final p = _productosFiltrados[index];
-                      String codigoLimpio = p.codigo.toString().trim();
+                      final String codigoLimpio = p.codigo.toString().trim();
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: _buildTarjetaCrystal(
                           radio: 16,
                           child: ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
                             leading: Container(
                               width: 44,
                               height: 44,
                               decoration: BoxDecoration(
                                 color: Colors.white.withOpacity(0.02),
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: Colors.white.withOpacity(0.05)),
+                                border: Border.all(
+                                  color: Colors.white.withOpacity(0.05),
+                                ),
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(9),
                                 child: FutureBuilder<String?>(
-                                  future: () async {
-                                    try {
-                                      final url = Uri.parse('https://forrajeria-anton-backend.onrender.com/api/productos/$codigoLimpio/foto');
-                                      final res = await http.get(url);
-                                      if (res.statusCode == 200 && res.body.isNotEmpty) {
-                                        return res.body.replaceAll('"', '').trim();
-                                      }
-                                    } catch (e) {
-                                      print("Error levantando foto en admin: $e");
-                                    }
-                                    return null;
-                                  }(),
+                                  future: _futureFotoProducto(codigoLimpio),
                                   builder: (context, snapshot) {
-                                    if (snapshot.connectionState == ConnectionState.waiting) {
+                                    if (snapshot.connectionState ==
+                                        ConnectionState.waiting) {
                                       return const Center(
                                         child: SizedBox(
                                           width: 14,
                                           height: 14,
-                                          child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFF00D2FF)),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.5,
+                                            color: Color(0xFF00D2FF),
+                                          ),
                                         ),
                                       );
                                     }
 
-                                    if (snapshot.hasData && snapshot.data != null && snapshot.data!.isNotEmpty) {
+                                    if (snapshot.hasData &&
+                                        snapshot.data != null &&
+                                        snapshot.data!.isNotEmpty) {
                                       try {
                                         return Image.memory(
                                           base64Decode(snapshot.data!),
                                           fit: BoxFit.cover,
-                                          errorBuilder: (context, error, stackTrace) => Icon(Icons.broken_image_rounded, size: 18, color: Colors.white.withOpacity(0.3)),
+                                          errorBuilder: (context, error, stackTrace) =>
+                                              Icon(
+                                                Icons.broken_image_rounded,
+                                                size: 18,
+                                                color: Colors.white.withOpacity(0.3),
+                                              ),
                                         );
                                       } catch (e) {
-                                        return Icon(Icons.broken_image_rounded, size: 18, color: Colors.white.withOpacity(0.3));
+                                        return Icon(
+                                          Icons.broken_image_rounded,
+                                          size: 18,
+                                          color: Colors.white.withOpacity(0.3),
+                                        );
                                       }
                                     }
-                                    return Icon(Icons.shopping_bag_outlined, size: 18, color: Colors.white.withOpacity(0.3));
+                                    return Icon(
+                                      Icons.shopping_bag_outlined,
+                                      size: 18,
+                                      color: Colors.white.withOpacity(0.3),
+                                    );
                                   },
                                 ),
                               ),
                             ),
-                            title: Text(p.nombre, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFE2E8F0))),
+                            title: Text(
+                              p.nombre,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                color: Color(0xFFE2E8F0),
+                              ),
+                            ),
                             subtitle: Padding(
                               padding: const EdgeInsets.only(top: 2.0),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text("Cód: ${p.codigo} | \$${p.precio.toStringAsFixed(0)}", style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white70)),
+                                  Text(
+                                    "Cód: ${p.codigo} | \$${p.precio.toStringAsFixed(0)}",
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white70,
+                                    ),
+                                  ),
                                   const SizedBox(height: 2),
-                                  Text("Familia: ${p.familia}", style: TextStyle(color: p.activo ? const Color(0xFF00D2FF).withOpacity(0.7) : Colors.redAccent.withOpacity(0.8), fontSize: 11, fontWeight: FontWeight.w500)),
+                                  Text(
+                                    "Familia: ${p.familia}",
+                                    style: TextStyle(
+                                      color: p.activo
+                                          ? const Color(0xFF00D2FF).withOpacity(0.7)
+                                          : Colors.redAccent.withOpacity(0.8),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -559,40 +820,60 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  icon: const Icon(Icons.add_photo_alternate_outlined, color: Color(0xFF00D2FF), size: 20),
+                                  icon: const Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    color: Color(0xFF00D2FF),
+                                    size: 20,
+                                  ),
                                   onPressed: () => _subirFotoUnitariaAdmin(p.codigo),
                                   tooltip: "Vincular/Cambiar Foto a mano",
                                 ),
                                 const SizedBox(width: 2),
                                 Theme(
-                                  data: Theme.of(context).copyWith(canvasColor: Colors.transparent),
+                                  data: Theme.of(context).copyWith(
+                                    canvasColor: Colors.transparent,
+                                  ),
                                   child: Transform.scale(
                                     scale: 0.85,
                                     child: Switch(
                                       value: p.activo,
                                       activeThumbColor: Colors.white,
                                       activeTrackColor: const Color(0xFF2F80ED),
-                                      inactiveThumbColor: Colors.white.withOpacity(0.3),
-                                      inactiveTrackColor: Colors.white.withOpacity(0.08),
-                                      trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((Set<WidgetState> states) {
-                                        return Colors.transparent;
-                                      }),
+                                      inactiveThumbColor:
+                                      Colors.white.withOpacity(0.3),
+                                      inactiveTrackColor:
+                                      Colors.white.withOpacity(0.08),
+                                      trackOutlineColor:
+                                      WidgetStateProperty.resolveWith<Color?>(
+                                            (Set<WidgetState> states) =>
+                                        Colors.transparent,
+                                      ),
                                       onChanged: (nuevoEstado) async {
                                         try {
                                           ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(
-                                              content: Text(nuevoEstado
-                                                  ? 'Activando artículo en base de datos... ⏳'
-                                                  : 'Aplicando baja lógica en base de datos... ⏳'),
-                                              duration: const Duration(milliseconds: 600),
+                                              content: Text(
+                                                nuevoEstado
+                                                    ? 'Activando artículo en base de datos... ⏳'
+                                                    : 'Aplicando baja lógica en base de datos... ⏳',
+                                              ),
+                                              duration: const Duration(
+                                                milliseconds: 600,
+                                              ),
                                             ),
                                           );
-                                          await productosCtrl.cambiarEstadoProducto(p.codigo);
+                                          await productosCtrl
+                                              .cambiarEstadoProducto(p.codigo);
                                           await _recargarCatalogoAdmin();
                                         } catch (e) {
                                           if (!mounted) return;
                                           ScaffoldMessenger.of(context).showSnackBar(
-                                            SnackBar(content: Text('Error al procesar la baja lógica: $e'), backgroundColor: Colors.redAccent),
+                                            SnackBar(
+                                              content: Text(
+                                                'Error al procesar la baja lógica: $e',
+                                              ),
+                                              backgroundColor: Colors.redAccent,
+                                            ),
                                           );
                                         }
                                       },
@@ -619,10 +900,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> with TickerProvider
     return ClipRRect(
       borderRadius: BorderRadius.circular(radio),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24), // Difusión aumentada
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.015), // Transparencia extrema para revelar el fondo expandido
+            color: Colors.white.withOpacity(0.015),
             borderRadius: BorderRadius.circular(radio),
             border: Border.all(color: Colors.white.withOpacity(0.05), width: 1.0),
           ),

@@ -1,10 +1,10 @@
-import 'dart:convert'; // 👈 Crucial para decodificar la foto Base64
+import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; // Obligatorio para restringir la entrada de letras
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../shared/api_service.dart'; // 🚀 Asegurada la ruta relativa real según tu árbol de carpetas
+import '../../shared/api_service.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -16,20 +16,18 @@ class AuthPage extends StatefulWidget {
 class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
   final PageController _pageController = PageController();
 
-  // 🎬 CONTROLADORES DE ANIMACIÓN
   late AnimationController _splashAnimationController;
-  late Animation<double> _logoFadeAnimation; // Para que emerja de la nube
-  late Animation<double> _nubeScaleAnimation; // Efecto nebulosa de fondo
+  late Animation<double> _logoFadeAnimation;
+  late Animation<double> _nubeScaleAnimation;
 
   late AnimationController _glowAnimationController;
-  late Animation<double> _glowOscilationAnimation; // Para que los orbes respiren y se sientan vivos
+  late Animation<double> _glowOscilationAnimation;
 
-  bool _mostrarSplash = true;
-  bool _ocultarFormulariosParaTransicion = false; // 🚀 Efecto de desvanecimiento inmediato pre-navegación
+  bool _mostrarSplash = false;
+  bool _ocultarFormulariosParaTransicion = false;
   String _emailUsuarioActual = "";
   String _fotoPerfilBase64 = "";
 
-  // 🚀 MAPEO LOGÍSTICO NATIVO: Zonas permitidas y sus respectivos Códigos Postales
   final Map<String, String> _mapaZonasCP = {
     'San Isidro': '1642',
     'Beccar': '1643',
@@ -37,7 +35,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     'Martínez': '1640',
   };
 
-  // Variable para capturar la opción del Dropdown (arranca por defecto en San Isidro)
   String _localidadSeleccionada = 'San Isidro';
 
   final TextEditingController _emailLoginCtrl = TextEditingController();
@@ -53,21 +50,25 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
 
-    // 🌌 1. Configuración de la animación del Splash (Efecto Nube)
     _splashAnimationController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2000),
+      duration: const Duration(milliseconds: 1200),
     );
 
     _logoFadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _splashAnimationController, curve: const Interval(0.3, 1.0, curve: Curves.easeIn)),
+      CurvedAnimation(
+        parent: _splashAnimationController,
+        curve: const Interval(0.2, 1.0, curve: Curves.easeIn),
+      ),
     );
 
-    _nubeScaleAnimation = Tween<double>(begin: 0.6, end: 1.3).animate(
-      CurvedAnimation(parent: _splashAnimationController, curve: Curves.easeInOut),
+    _nubeScaleAnimation = Tween<double>(begin: 0.7, end: 1.2).animate(
+      CurvedAnimation(
+        parent: _splashAnimationController,
+        curve: Curves.easeInOut,
+      ),
     );
 
-    // 🪐 2. Configuración de los Glowings Vivos (Efecto Respiración Relajante Permanente)
     _glowAnimationController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 4),
@@ -77,12 +78,14 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
       CurvedAnimation(parent: _glowAnimationController, curve: Curves.easeInOut),
     );
 
-    _ejecutarSplash();
+    if (_mostrarSplash) {
+      _ejecutarSplash();
+    }
   }
 
   Future<void> _ejecutarSplash() async {
-    _splashAnimationController.forward();
-    await Future.delayed(const Duration(milliseconds: 2800));
+    await _splashAnimationController.forward();
+    await Future.delayed(const Duration(milliseconds: 600));
     if (mounted) {
       setState(() => _mostrarSplash = false);
     }
@@ -104,7 +107,14 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  // Inputs con estética Liquid Glass unificada
+  bool _esAdmin(Map<dynamic, dynamic> usuario) {
+    final dynamic valorAdmin = usuario['Admin'] ?? usuario['admin'] ?? usuario['esAdmin'] ?? false;
+    if (valorAdmin is bool) return valorAdmin;
+    if (valorAdmin is num) return valorAdmin == 1;
+    final String texto = valorAdmin.toString().trim().toLowerCase();
+    return texto == 'true' || texto == '1' || texto == 'admin';
+  }
+
   InputDecoration _buildInputStyle(String hint) {
     return InputDecoration(
       hintText: hint,
@@ -127,7 +137,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     );
   }
 
-  // Botón Eléctrico exacto al estilo de la marca
   Widget _buildBotonEstilizado(String texto, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
@@ -147,47 +156,56 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
         ),
         child: Text(
           texto,
-          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            letterSpacing: 0.5,
+          ),
         ),
       ),
     );
   }
 
-  // Encapsulación de la lógica de login con transición premium inmediata sin textos de carga intermedios
   Future<void> _ejecutarFlujoLogin() async {
-    String email = _emailLoginCtrl.text.trim();
-    String password = _passwordLoginCtrl.text.trim();
+    final String email = _emailLoginCtrl.text.trim();
+    final String password = _passwordLoginCtrl.text.trim();
     if (email.isEmpty || password.isEmpty) return;
 
     final usuario = await ApiService.login(email, password);
-    if (usuario != null) {
-      bool isAdmin = usuario['Admin'] ?? usuario['admin'] ?? false;
-      String emailSincronizado = usuario['Email'] ?? usuario['email'] ?? email;
+    if (usuario is Map) {
+      final bool isAdmin = _esAdmin(usuario);
+      final String emailSincronizado =
+      (usuario['Email'] ?? usuario['email'] ?? email).toString();
 
-      // 🚀 SE DESVANECEN LOS COMPONENTES: Se ocultan los inputs para dar paso a la pantalla limpia
       setState(() => _ocultarFormulariosParaTransicion = true);
 
       if (isAdmin) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('email', emailSincronizado);
-        await Future.delayed(const Duration(milliseconds: 150)); // Delay sutil de desvanecimiento óptico
+        await Future.delayed(const Duration(milliseconds: 150));
         if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/admin-panel');
         return;
       }
 
-      String? telefono = usuario['Telefono'] ?? usuario['telefono'];
-      String? direccion = usuario['Direccion'] ?? usuario['direccion'];
-      String? nombre = usuario['Nombre'] ?? usuario['nombre'];
-      String? cp = usuario['CodigoPostal'] ?? usuario['codigoPostal'] ?? usuario['cp'];
+      final String? telefono = (usuario['Telefono'] ?? usuario['telefono'])?.toString();
+      final String? direccion = (usuario['Direccion'] ?? usuario['direccion'])?.toString();
+      final String? nombre = (usuario['Nombre'] ?? usuario['nombre'])?.toString();
+      final String? cp =
+      (usuario['CodigoPostal'] ?? usuario['codigoPostal'] ?? usuario['cp'])?.toString();
 
       if (telefono == null || telefono.isEmpty || direccion == null || direccion.isEmpty) {
-        // Si falta configurar el perfil, cancelamos el ocultamiento y pasamos al wizard de datos logísticos
         setState(() {
           _ocultarFormulariosParaTransicion = false;
           _emailUsuarioActual = emailSincronizado;
         });
-        _pageController.animateToPage(2, duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
+        _pageController.animateToPage(
+          2,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeInOut,
+        );
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Por favor, completa tu configuración inicial.')),
         );
@@ -199,13 +217,17 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
         await prefs.setString('user_address', direccion);
         await prefs.setString('user_cp', cp ?? '1642');
 
-        await Future.delayed(const Duration(milliseconds: 150)); // Delay sutil de desvanecimiento óptico
+        await Future.delayed(const Duration(milliseconds: 150));
         if (!mounted) return;
         Navigator.pushReplacementNamed(context, '/catalogo', arguments: usuario);
       }
     } else {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Email o contraseña incorrectos.'), backgroundColor: Colors.redAccent),
+        const SnackBar(
+          content: Text('Email o contraseña incorrectos.'),
+          backgroundColor: Colors.redAccent,
+        ),
       );
     }
   }
@@ -215,6 +237,7 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     final XFile? image = await picker.pickImage(source: ImageSource.gallery, imageQuality: 40);
     if (image != null) {
       final bytes = await image.readAsBytes();
+      if (!mounted) return;
       setState(() {
         _fotoPerfilBase64 = base64Encode(bytes);
       });
@@ -222,12 +245,12 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
   }
 
   void _mostrarModalRecuperacion(BuildContext context) {
-    final TextEditingController _emailRecuperacionController = TextEditingController();
-    bool _enviando = false;
+    final TextEditingController emailRecuperacionController = TextEditingController();
+    bool enviando = false;
 
     showDialog(
       context: context,
-      barrierDismissible: !_enviando,
+      barrierDismissible: !enviando,
       builder: (context) {
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -243,7 +266,10 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                   children: [
                     Icon(Icons.lock_reset_rounded, color: Color(0xFF2F80ED), size: 28),
                     SizedBox(width: 10),
-                    Text("Recuperar Clave", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.white)),
+                    Text(
+                      "Recuperar Clave",
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.white),
+                    ),
                   ],
                 ),
                 content: Column(
@@ -256,7 +282,7 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                     ),
                     const SizedBox(height: 20),
                     TextField(
-                      controller: _emailRecuperacionController,
+                      controller: emailRecuperacionController,
                       keyboardType: TextInputType.emailAddress,
                       style: const TextStyle(color: Colors.white),
                       decoration: _buildInputStyle('ejemplo@correo.com'),
@@ -265,7 +291,7 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                 ),
                 actions: [
                   TextButton(
-                    onPressed: _enviando ? null : () => Navigator.pop(context),
+                    onPressed: enviando ? null : () => Navigator.pop(context),
                     child: Text("Cancelar", style: TextStyle(color: Colors.white.withOpacity(0.4))),
                   ),
                   ElevatedButton(
@@ -276,16 +302,21 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                     ),
-                    onPressed: _enviando ? null : () async {
-                      final email = _emailRecuperacionController.text.trim();
+                    onPressed: enviando
+                        ? null
+                        : () async {
+                      final email = emailRecuperacionController.text.trim();
                       if (email.isEmpty || !email.contains("@")) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text("Ingresá un correo electrónico válido."), backgroundColor: Colors.redAccent),
+                          const SnackBar(
+                            content: Text("Ingresá un correo electrónico válido."),
+                            backgroundColor: Colors.redAccent,
+                          ),
                         );
                         return;
                       }
 
-                      setModalState(() => _enviando = true);
+                      setModalState(() => enviando = true);
                       final resultadoBack = await ApiService.solicitarClaveProvisoria(email);
 
                       if (resultadoBack != null) {
@@ -298,18 +329,22 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                           ),
                         );
                       } else {
-                        setModalState(() => _enviando = false);
+                        setModalState(() => enviando = false);
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                              content: Text("El correo ingresado no pertenece a un usuario registrado."),
-                              backgroundColor: Colors.redAccent
+                            content: Text("El correo ingresado no pertenece a un usuario registrado."),
+                            backgroundColor: Colors.redAccent,
                           ),
                         );
                       }
                     },
-                    child: _enviando
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    child: enviando
+                        ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    )
                         : const Text("Enviar", style: TextStyle(fontWeight: FontWeight.bold)),
                   ),
                 ],
@@ -327,7 +362,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
       backgroundColor: const Color(0xFF02040A),
       body: Stack(
         children: [
-          // 🪐 GLOW VIVO 1: Orbe Cian Superior Derecho
           Positioned(
             top: -200,
             right: -200,
@@ -348,8 +382,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-
-          // 🪐 GLOW VIVO 2: Orbe Azul Eléctrico Inferior Derecho
           Positioned(
             bottom: -250,
             right: -250,
@@ -370,8 +402,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-
-          // 🪐 GLOW VIVO 3: Orbe Violeta Inferior Izquierdo
           Positioned(
             bottom: -150,
             left: -150,
@@ -392,11 +422,9 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
               ),
             ),
           ),
-
-          // 🚀 TRANSICIÓN LÍQUIDA CENTRALIZADA (Controla la transición Splash -> Formularios)
           Positioned.fill(
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 700),
+              duration: const Duration(milliseconds: 500),
               switchInCurve: Curves.easeInOutCubic,
               switchOutCurve: Curves.easeInOutCubic,
               transitionBuilder: (Widget child, Animation<double> animation) {
@@ -422,9 +450,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     );
   }
 
-  // =========================================================================
-  // NÚCLEO A: Contenido del Splash
-  // =========================================================================
   Widget _buildSplashContenido() {
     return Center(
       key: const ValueKey('SplashEtapa1'),
@@ -466,9 +491,6 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     );
   }
 
-  // =========================================================================
-  // NÚCLEO B: Capa de las Vistas de Autenticación
-  // =========================================================================
   Widget _buildFormulariosContenido() {
     return SafeArea(
       key: const ValueKey('FormulariosEtapa2'),
@@ -497,42 +519,72 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 80),
+        const SizedBox(height: 60),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () {
+              if (Navigator.canPop(context)) {
+                Navigator.pop(context);
+              } else {
+                Navigator.pushReplacementNamed(context, '/catalogo');
+              }
+            },
+            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white54, size: 18),
+            label: Text(
+              'Volver al menú',
+              style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 13),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         const Text(
           'Iniciar Sesión',
-          style: TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5),
+          style: TextStyle(
+            fontSize: 38,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+            letterSpacing: 0.5,
+          ),
         ),
         const SizedBox(height: 12),
         Row(
           children: [
-            Text('¿No tienes cuenta? ', style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15)),
+            Text(
+              '¿No tienes cuenta? ',
+              style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15),
+            ),
             GestureDetector(
-              onTap: () => _pageController.animateToPage(1, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut),
-              child: const Text('Regístrate', style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold, fontSize: 15)),
+              onTap: () => _pageController.animateToPage(
+                1,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOut,
+              ),
+              child: const Text(
+                'Regístrate',
+                style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold, fontSize: 15),
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 48),
-
+        const SizedBox(height: 44),
         TextField(
-            controller: _emailLoginCtrl,
-            style: const TextStyle(color: Colors.white),
-            textInputAction: TextInputAction.next,
-            decoration: _buildInputStyle('Usuario o Email')
+          controller: _emailLoginCtrl,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.next,
+          decoration: _buildInputStyle('Usuario o Email'),
         ),
         const SizedBox(height: 20),
-
         TextField(
-            controller: _passwordLoginCtrl,
-            obscureText: true,
-            style: const TextStyle(color: Colors.white),
-            textInputAction: TextInputAction.done,
-            onSubmitted: (value) async {
-              await _ejecutarFlujoLogin();
-            },
-            decoration: _buildInputStyle('Contraseña')
+          controller: _passwordLoginCtrl,
+          obscureText: true,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.done,
+          onSubmitted: (value) async {
+            await _ejecutarFlujoLogin();
+          },
+          decoration: _buildInputStyle('Contraseña'),
         ),
-
         Align(
           alignment: Alignment.centerRight,
           child: Padding(
@@ -541,13 +593,16 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
               onPressed: () => _mostrarModalRecuperacion(context),
               child: Text(
                 '¿Olvidaste tu contraseña?',
-                style: TextStyle(color: Colors.white.withOpacity(0.5), fontWeight: FontWeight.w600, fontSize: 14),
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.5),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
         ),
         const SizedBox(height: 32),
-
         Align(
           alignment: Alignment.centerRight,
           child: _buildBotonEstilizado('Entrar', () async {
@@ -564,50 +619,95 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
       children: [
         const SizedBox(height: 40),
         const Text(
-            'Crear cuenta',
-            style: TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5)
+          'Crear cuenta',
+          style: TextStyle(
+            fontSize: 38,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+            letterSpacing: 0.5,
+          ),
         ),
         const SizedBox(height: 12),
         Row(
           children: [
-            Text('¿Ya tienes cuenta? ', style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15)),
+            Text(
+              '¿Ya tienes cuenta? ',
+              style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 15),
+            ),
             GestureDetector(
-              onTap: () => _pageController.animateToPage(0, duration: const Duration(milliseconds: 300), curve: Curves.easeInOut),
-              child: const Text('Entrar', style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold, fontSize: 15)),
+              onTap: () => _pageController.animateToPage(
+                0,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeInOut,
+              ),
+              child: const Text(
+                'Entrar',
+                style: TextStyle(color: Color(0xFF00D2FF), fontWeight: FontWeight.bold, fontSize: 15),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 36),
-        TextField(controller: _nombreRegistroCtrl, style: const TextStyle(color: Colors.white), textInputAction: TextInputAction.next, decoration: _buildInputStyle('Nombre completo')),
+        TextField(
+          controller: _nombreRegistroCtrl,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.next,
+          decoration: _buildInputStyle('Nombre completo'),
+        ),
         const SizedBox(height: 16),
-        TextField(controller: _emailRegistroCtrl, style: const TextStyle(color: Colors.white), textInputAction: TextInputAction.next, decoration: _buildInputStyle('Email')),
+        TextField(
+          controller: _emailRegistroCtrl,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.next,
+          decoration: _buildInputStyle('Email'),
+        ),
         const SizedBox(height: 16),
-        TextField(controller: _passwordRegistroCtrl, obscureText: true, style: const TextStyle(color: Colors.white), textInputAction: TextInputAction.next, decoration: _buildInputStyle('Contraseña')),
+        TextField(
+          controller: _passwordRegistroCtrl,
+          obscureText: true,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.next,
+          decoration: _buildInputStyle('Contraseña'),
+        ),
         const SizedBox(height: 16),
-        TextField(controller: _confirmPasswordRegistroCtrl, obscureText: true, style: const TextStyle(color: Colors.white), textInputAction: TextInputAction.done, decoration: _buildInputStyle('Confirmar contraseña')),
+        TextField(
+          controller: _confirmPasswordRegistroCtrl,
+          obscureText: true,
+          style: const TextStyle(color: Colors.white),
+          textInputAction: TextInputAction.done,
+          decoration: _buildInputStyle('Confirmar contraseña'),
+        ),
         const SizedBox(height: 32),
-
         Align(
           alignment: Alignment.centerRight,
           child: _buildBotonEstilizado('Crear', () async {
-            String nombre = _nombreRegistroCtrl.text.trim();
-            String email = _emailRegistroCtrl.text.trim();
-            String password = _passwordRegistroCtrl.text.trim();
-            String confirmPassword = _confirmPasswordRegistroCtrl.text.trim();
+            final String nombre = _nombreRegistroCtrl.text.trim();
+            final String email = _emailRegistroCtrl.text.trim();
+            final String password = _passwordRegistroCtrl.text.trim();
+            final String confirmPassword = _confirmPasswordRegistroCtrl.text.trim();
 
-            if (nombre.isEmpty || email.isEmpty || password.isEmpty || confirmPassword.isEmpty) return;
+            if (nombre.isEmpty || email.isEmpty || password.isEmpty || confirmPassword.isEmpty) {
+              return;
+            }
 
             if (password != confirmPassword) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Las contraseñas ingresadas no coinciden.'), backgroundColor: Colors.redAccent),
+                const SnackBar(
+                  content: Text('Las contraseñas ingresadas no coinciden.'),
+                  backgroundColor: Colors.redAccent,
+                ),
               );
               return;
             }
 
             final usuarioCreado = await ApiService.registrar(nombre, email, password);
-            if (usuarioCreado != null) {
+            if (usuarioCreado != null && mounted) {
               setState(() => _emailUsuarioActual = email);
-              _pageController.animateToPage(2, duration: const Duration(milliseconds: 350), curve: Curves.easeInOut);
+              _pageController.animateToPage(
+                2,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeInOut,
+              );
             }
           }),
         ),
@@ -623,14 +723,22 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
           children: [
             const SizedBox(height: 40),
             const Text(
-                'Primeros pasos',
-                style: TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5)
+              'Primeros pasos',
+              style: TextStyle(
+                fontSize: 38,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
+                letterSpacing: 0.5,
+              ),
             ),
             const SizedBox(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Sube tu foto de perfil', style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 16)),
+                Text(
+                  'Sube tu foto de perfil',
+                  style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 16),
+                ),
                 GestureDetector(
                   onTap: _seleccionarFotoPerfil,
                   child: AnimatedContainer(
@@ -641,30 +749,36 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
                       shape: BoxShape.circle,
                       color: Colors.white.withOpacity(0.02),
                       border: Border.all(
-                          color: _fotoPerfilBase64.isNotEmpty ? const Color(0xff008f7a) : Colors.white.withOpacity(0.08),
-                          width: 1.5
+                        color: _fotoPerfilBase64.isNotEmpty
+                            ? const Color(0xff008f7a)
+                            : Colors.white.withOpacity(0.08),
+                        width: 1.5,
                       ),
                     ),
                     child: _fotoPerfilBase64.isNotEmpty
                         ? const Icon(Icons.check_circle, size: 28, color: Color(0xff008f7a))
                         : Icon(Icons.note_add_outlined, size: 24, color: Colors.white.withOpacity(0.5)),
                   ),
-                )
+                ),
               ],
             ),
             const SizedBox(height: 24),
             TextField(
-                controller: _telefonoCtrl,
-                keyboardType: TextInputType.phone,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: const TextStyle(color: Colors.white),
-                textInputAction: TextInputAction.next,
-                decoration: _buildInputStyle('Celular de contacto')
+              controller: _telefonoCtrl,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: const TextStyle(color: Colors.white),
+              textInputAction: TextInputAction.next,
+              decoration: _buildInputStyle('Celular de contacto'),
             ),
             const SizedBox(height: 16),
-            TextField(controller: _direccionCtrl, style: const TextStyle(color: Colors.white), textInputAction: TextInputAction.next, decoration: _buildInputStyle('Dirección (Calle y Altura)')),
+            TextField(
+              controller: _direccionCtrl,
+              style: const TextStyle(color: Colors.white),
+              textInputAction: TextInputAction.next,
+              decoration: _buildInputStyle('Dirección (Calle y Altura)'),
+            ),
             const SizedBox(height: 16),
-
             DropdownButtonFormField<String>(
               value: _localidadSeleccionada,
               dropdownColor: const Color(0xFF0D1224),
@@ -695,12 +809,12 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
           bottom: 20,
           right: 0,
           child: _buildBotonEstilizado('Iniciar', () async {
-            String tel = _telefonoCtrl.text.trim();
-            String dir = _direccionCtrl.text.trim();
-            String nombre = _nombreRegistroCtrl.text.trim();
+            final String tel = _telefonoCtrl.text.trim();
+            final String dir = _direccionCtrl.text.trim();
+            final String nombre = _nombreRegistroCtrl.text.trim();
 
-            String ciu = _localidadSeleccionada;
-            String cp = _mapaZonasCP[_localidadSeleccionada] ?? '1642';
+            final String ciu = _localidadSeleccionada;
+            final String cp = _mapaZonasCP[_localidadSeleccionada] ?? '1642';
 
             if (tel.isEmpty || dir.isEmpty) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -722,7 +836,7 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
 
             setState(() => _ocultarFormulariosParaTransicion = true);
 
-            bool ok = await ApiService.completarPerfil(
+            final bool ok = await ApiService.completarPerfil(
               email: _emailUsuarioActual,
               telefono: tel,
               direccion: dir,
@@ -753,11 +867,14 @@ class _AuthPageState extends State<AuthPage> with TickerProviderStateMixin {
               setState(() => _ocultarFormulariosParaTransicion = false);
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Error al guardar los datos logísticos en el servidor.'), backgroundColor: Colors.redAccent),
+                const SnackBar(
+                  content: Text('Error al guardar los datos logísticos en el servidor.'),
+                  backgroundColor: Colors.redAccent,
+                ),
               );
             }
           }),
-        )
+        ),
       ],
     );
   }
